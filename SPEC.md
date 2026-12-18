@@ -8,7 +8,7 @@ Each participant replaces its VRF selection key with a Merkle root over pre-gene
 
 This is an instance of an **indexed VRF (iVRF)**, introduced by Esgin et al. (AsiaCCS 2023) for exactly this setting. That paper should be the formal starting point; this document works through how the idea fits Algorand's round, period and step structure, where periods are unbounded.
 
-Recommended parameters: a key valid for 3,000,000 rounds, 2 fixed slots per round, and a shared pool of 2^20 slots for recovery periods. That is about 7 million leaves, under two minutes of key generation on one core, and a credential of roughly 0.8 KB.
+Recommended parameters: protocol constants `P = 2` fixed slots per round, main-to-pool ratio `k = 6`, and pool floor `M_min = 2^18`, with `R` derived from the key registration's validity range and `M` filled up to the next power of two. For the recommended 3,000,000-round key validity, that gives a full depth-23 tree of 2^23 (~8.39 million) leaves (~2.39 million pool slots), about two minutes of key generation on one core, a credential of roughly 0.8 KB, and no new key registration fields.
 
 ## 2. Motivation
 
@@ -81,10 +81,20 @@ Next-steps beyond 35 are unreachable in practice (2^36 x 2 s is over 4,000 years
 
 ### 4.3 Slot indexing: rounds and periods
 
-The tree has `R x P + M` leaves:
+For a key valid over `R = VoteLast - VoteFirst + 1` rounds, the protocol fixes three constants: `P` (fixed slots per round), `k` (target `(R x P) / M` ratio), and `M_min` (minimum pool size). The tree depth `d` and pool size `M` are derived deterministically:
 
-- **Main region, R x P leaves.** Round `r`, period `p < P` uses index `(r - firstValid) x P + p`. These slots are used at most once.
+```
+M_base = max(M_min, floor(R * P / k))
+d      = ceil(log2(R * P + M_base))
+M      = 2^d - R * P
+```
+
+The tree is therefore always a full binary tree of `2^d = R x P + M` leaves (avoiding incomplete-tree hashing edge cases):
+
+- **Main region, R x P leaves.** Round `r`, period `p < P` uses index `(r - VoteFirst) x P + p`. These slots are used at most once.
 - **Pool region, M leaves.** Any period `p >= P` uses index `R x P + (H("pool" || address || r || p) mod M)`.
+
+The floor `M_min` ensures short-lived keys still have multi-day stall endurance (since a stall consumes periods by wall-clock time rather than rounds). Filling `M` up to `2^d - R x P` turns unused tree capacity into extra pool endurance at zero credential-size cost; the trade-off is an up-to-2x keygen jump when `R x P + M_base` barely crosses a power of two, which keygen tooling can avoid by choosing `VoteLast` so `R x P + M_base` lands near a power of two.
 
 Pool indices are fixed by public data, so a participant cannot choose which leaf to use. Because the mapping is many-to-one, a pool slot can be used more than once over the key's life. Reuse cannot bias selection (the value was committed before either seed existed) but it makes that participant's selection predictable to anyone who saw the earlier reveal. Including the address means different participants collide at different times.
 
@@ -94,7 +104,7 @@ There is no exhaustion point and no fallback rule: secrecy in recovery periods d
 
 ### 4.4 Registration
 
-The Merkle root (32 bytes) replaces the VRF selection key in the key registration transaction, together with `R`, `P` and `M` (or protocol-fixed values). The existing first-valid and last-valid fields and the 320-round balance lookback apply unchanged, which ensures the root is fixed before any seed it will be combined with.
+The Merkle root (32 bytes) replaces the VRF selection key in the key registration transaction. Because `R = VoteLast - VoteFirst + 1` comes from the existing validity fields and `P`, `k`, and `M_min` are protocol constants, `d` and `M` are derived deterministically with no new keyreg fields. The existing first-valid and last-valid checks and the 320-round balance lookback apply unchanged, which ensures the root is fixed before any seed it will be combined with.
 
 ### 4.5 Evaluation and verification
 
@@ -128,13 +138,23 @@ The proposer's only influence remains withholding its proposal.
 
 Worst-case burn rate is taken as one period per 17 s, about 5,080 per day. This is an estimate; real attacks would be slower. After `n` overflow periods, the chance that a new recovery period lands on a used pool slot is about `1 - e^(-n/M)`.
 
-| Config | R | P | M | Leaves | Depth | Days of worst-case stall until 10% of pool used | until 50% used |
-|---|---|---|---|---|---|---|---|
-| Lean | 3M | 1 | 2^18 | 3.26M | 22 | ~5 | ~36 |
-| Balanced | 3M | 2 | 2^20 | 7.05M | 23 | ~22 | ~143 |
-| Heavy | 3M | 2 | 2^22 | 10.2M | 24 | ~87 | ~572 |
+Protocol-constant presets evaluated at the recommended `R = 3M` rounds (with power-of-two fill):
 
-- The figures are cumulative over the key's life (about 100 days of normal operation for R = 3M).
+| Preset | P | k | M_min | Derived M | Leaves (2^d) | Depth | Days of worst-case stall until 10% of pool used | until 50% used |
+|---|---|---|---|---|---|---|---|---|
+| Lean | 1 | 12 | 2^18 | 1.19M | 4.19M | 22 | ~25 | ~163 |
+| Balanced | 2 | 6 | 2^18 | 2.39M | 8.39M | 23 | ~50 | ~326 |
+| Heavy | 2 | 2 | 2^20 | 10.8M | 16.8M | 24 | ~223 | ~1,470 |
+
+Behaviour of the recommended Balanced constants (`P = 2`, `k = 6`, `M_min = 2^18`) across key lifetimes:
+
+| Key lifetime (R) | Normal duration | Derived M | Leaves (2^d) | Depth | Days until 10% used | until 50% used |
+|---|---|---|---|---|---|---|
+| 100k (short, floor active) | ~3.3 days | 324k | 524k | 19 | ~7 | ~44 |
+| 3M (recommended) | ~100 days | 2.39M | 8.39M | 23 | ~50 | ~326 |
+| 16.78M (`MaxKeyregValidPeriod` + 1) | ~560 days | 33.6M | 67.1M | 26 | ~696 | ~4,576 |
+
+- The figures are cumulative over the key's life.
 - A partition without quorums consumes nothing.
 - `P` adds index stability for the first retries, not endurance.
 - A participant can re-register whenever blocks are being produced; the new key takes effect after 320 rounds.
@@ -143,15 +163,15 @@ Worst-case burn rate is taken as one period per 17 s, about 5,080 per day. This 
 
 **Key generation.** About 50 hashes per slot (chain, fast-recovery values, leaf, tree node). Measured with `openssl speed` on a 2.1 GHz Xeon, one core, 64-byte inputs: SHA-512/256 about 3.2M hashes/s, BLAKE2b about 3.8M, SHA-256 with SHA-NI about 6.1M.
 
-| Config | Hashes | One core, SHA-512/256 |
+| Preset (at R = 3M) | Hashes | One core, SHA-512/256 |
 |---|---|---|
-| Lean | ~165M | ~50 s |
-| Balanced | ~350M | ~110 s |
-| Heavy | ~510M | ~160 s |
+| Lean | ~210M | ~65 s |
+| Balanced | ~420M | ~130 s |
+| Heavy | ~840M | ~260 s |
 
-The work parallelises almost linearly.
+For Balanced across lifetimes: ~8 s at `R = 100k`, ~130 s at `R = 3M`, ~17.5 min at `R = 16.78M` on one core. The work parallelises almost linearly.
 
-**Storage.** The 32-byte master seed, plus an optional cache of subtree roots (about 220 KB for Balanced with 1,024-leaf subtrees). Rebuilding one subtree to produce a path takes on the order of 50,000 hashes, tens of milliseconds.
+**Storage.** The 32-byte master seed, plus an optional cache of subtree roots (256 KB for Balanced at `R = 3M` with 1,024-leaf subtrees). Rebuilding one subtree to produce a path takes on the order of 50,000 hashes, tens of milliseconds.
 
 **Credential size.** 32 bytes for the revealed value, 32 bytes of in-slot sibling data for ordered steps (64 bytes for Late, 96 bytes for Redo and Down), and 32 bytes per tree level: 800 bytes for ordered steps (including stored cert votes) and up to 864 bytes for fast recovery at depth 23, against 80 bytes for an ECVRF proof. This is added to every vote and to stored certificates. Verifiers could cache upper tree levels per participant to shorten gossip messages; stored certificates would still carry full paths.
 
@@ -174,9 +194,8 @@ The work parallelises almost linearly.
 
 1. Chain or mini-tree per slot?
 2. Should upper-path caching be specified for gossip, and how do stored certificates stay compact?
-3. Should `R`, `P`, `M` be protocol constants or per-key choices?
-4. Formal mapping of this construction onto the iVRF security definitions (modified uniqueness and pseudorandomness).
-5. Transition: running ECVRF and the hash scheme side by side across a protocol upgrade.
+3. Formal mapping of this construction onto the iVRF security definitions (modified uniqueness and pseudorandomness).
+4. Transition: running ECVRF and the hash scheme side by side across a protocol upgrade.
 
 ## 9. References
 
