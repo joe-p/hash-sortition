@@ -50,19 +50,19 @@ The participant holds a 32-byte master seed `K`. Every secret is derived from it
 For slot index `i`:
 
 ```
-top_i   = PRF(K, "chain" || i)
-fr_i[j] = PRF(K, "fr" || i || j)        j in {Late, Redo, Down}
+top_i   = PRF(K, "HScp" || enc64(i))
+fr_i[j] = PRF(K, "HSfp" || enc64(i) || enc8(j))        j in {Late, Redo, Down}
 ```
 
 ### 4.2 Per-slot structure: steps
 
-Each slot covers one period and must supply a separate value for each step.
+Each slot covers one period and must supply a separate value for each step. All in-slot and Merkle-tree hashes are tweaked with their position (slot index `i` and step/level index) to eliminate multi-target preimage loss across slots and chain steps while still fitting in a single 128-byte SHA-512/256 compression block (<= 77 bytes).
 
 **Ordered steps (propose, soft, cert, next_0 .. next_35)** use a hash chain of length N = 39:
 
 ```
 c_N = top_i
-c_k = H("chain" || c_{k+1})             k = N-1 .. 0
+c_k = H("HSch" || enc64(i) || enc8(k) || c_{k+1})      k = N-1 .. 0
 ```
 
 Step number `k` reveals `c_k`, with propose = 1, soft = 2, cert = 3, next_j = 4 + j. A verifier hashes `k` times to reach `c_0`. Revealing `c_k` exposes only lower-numbered (earlier) steps, never later ones.
@@ -72,8 +72,13 @@ Step number `k` reveals `c_k`, with propose = 1, soft = 2, cert = 3, next_j = 4 
 The slot's leaf commits to both:
 
 ```
-leaf_i = H("slot" || c_0 || H(H(fr_i[Late]) || H(H(fr_i[Redo]) || H(fr_i[Down]))))
+fl_i[j]   = H("HSfl" || enc64(i) || enc8(j) || fr_i[j])   j in {Late, Redo, Down}
+f1_i      = H("HSf1" || enc64(i) || fl_i[Redo] || fl_i[Down])
+fr_root_i = H("HSf2" || enc64(i) || fl_i[Late] || f1_i)
+leaf_i    = H("HSsl" || enc64(i) || c_0 || fr_root_i)
 ```
+
+Internal nodes at level `lvl` (`1..d`) and index `pos` hash `H("HSnd" || enc8(lvl) || enc64(pos) || left || right)`. Full domain-separator table and security proof sketches are in [SECURITY.md](./SECURITY.md).
 
 Next-steps beyond 35 are unreachable in practice (2^36 x 2 s is over 4,000 years) and can be declared invalid.
 
@@ -95,7 +100,7 @@ M      = 2^d - R * P
 The tree is therefore always a full binary tree of `2^d = R x P + M` leaves (avoiding incomplete-tree hashing edge cases):
 
 - **Main region, R x P leaves.** Round `r`, period `p < P` uses index `(r - VoteFirst) x P + p`. These slots are used at most once.
-- **Pool region, M leaves.** Any period `p >= P` uses index `R x P + (H("pool" || address || r || p) mod M)`.
+- **Pool region, M leaves.** Any period `p >= P` uses index `R x P + (H("HSpl" || address || enc64(r) || enc64(p)) mod M)`.
 
 The floor `M_min` ensures short-lived keys still have multi-day stall endurance (since a stall consumes periods by wall-clock time rather than rounds). Filling `M` up to `2^d - R x P` turns unused tree capacity into extra pool endurance at zero credential-size cost; the trade-off is an up-to-2x keygen jump when `R x P + M_base` barely crosses a power of two, which keygen tooling can avoid by choosing `VoteLast` so `R x P + M_base` lands near a power of two.
 
@@ -121,16 +126,16 @@ The verifier:
 
 1. computes the slot index from (r, p) and the voter's address;
 2. recomputes `leaf_i` from the revealed value and checks the path against the registered root;
-3. computes `out = H("sortition" || value || address || Q || r || p || s)`, where `Q` is the seed from round r - 2. The address is included for the same reason go-algorand hashes it into the VRF output: two accounts that register the same root must not be selected together;
-4. runs the existing stake-weighted sortition on `out`. For the `propose` step with weight `w >= 1`, proposal tie-breaking computes `min_{i=1..w} H("tiebreak" || value || address || Q || r || p || s || i)` — domain-separated from `out`, matching `Credential.lowestOutput` in go-algorand so tie-breaking is not biased by selection.
+3. computes `out = H("HSso" || value || address || Q || enc64(r) || enc64(p) || enc8(s))`, where `Q` is the seed from round r - 2. The address is included for the same reason go-algorand hashes it into the VRF output: two accounts that register the same root must not be selected together;
+4. runs the existing stake-weighted sortition on `out`. For the `propose` step with weight `w >= 1`, proposal tie-breaking computes `min_{iter=1..w} H("HStb" || value || address || Q || enc64(r) || enc64(p) || enc8(s) || enc64(iter))` — domain-separated from `out`, matching `Credential.lowestOutput` in go-algorand so tie-breaking is not biased by selection.
 
-Leaf, chain and internal-node hashes must use distinct domain separators.
+Leaf, chain and internal-node hashes use distinct 4-byte `HS*` domain separators with fixed-length encodings ([SECURITY.md](./SECURITY.md)).
 
 ### 4.6 Seed computation
 
 Today the proposer publishes a second VRF proof (`SeedProof`), evaluated over `"SD" || Q_{r-2}` alone and independent of the proposal credential, with `alpha = H("PS" || msgpack({addr, vrf}))` for original period 0 and `alpha = H("SD" || Q_{r-2})` otherwise. This design keeps the structure but replaces that second VRF with the period-0 propose secret already committed in slot (r, 0):
 
-- **Original period 0:** `alpha = H(I || H("seed" || c_1 || Q_{r-2}))`, where `I` is the proposer's address and `c_1` is its propose-step value for slot (r, 0). No separate slot or second secret is needed.
+- **Original period 0:** `alpha = H("PS" || msgpack({addr: I, vrf: H("HSsd" || c_1 || I || Q_{r-2} || enc64(r))}))` (equivalently `H(I || H("HSsd" || c_1 || I || Q_{r-2} || enc64(r)))`), where `I` is the proposer's address and `c_1` is its propose-step value for slot (r, 0). No separate slot or second secret is needed.
 - **Original period > 0:** unchanged; `alpha = H("SD" || Q_{r-2})`, no proposer input.
 - The rule keys on the proposal's *original* period, as in go-algorand. Because `unauthenticatedProposal` is validated standalone (`verifyProposer`), its `PriorVote` is replaced by the re-proposer's vote in later periods, and resync broadcasts omit `PriorVote`, `unauthenticatedProposal` still carries the slot-(r, 0) opening (`c_1`, its in-slot sibling, and Merkle path) in place of `SeedProof` when `OriginalPeriod == 0`.
 - Re-randomisation is unchanged: the final seed hashes `alpha` with the history digest (`Q = H("PS" || msgpack({alpha, hist}))`), where `hist` is the digest of block r - 160 in rounds with `r mod 160 < 2` and zero otherwise.
@@ -198,7 +203,7 @@ For Balanced across lifetimes: ~8 s at `R = 100k`, ~130 s at `R = 3M`, ~17.5 min
 
 ## 8. Open questions
 
-1. Formal mapping of this construction onto the iVRF security definitions (modified uniqueness and pseudorandomness).
+1. Formal mapping onto the iVRF security definitions: initial formalization (syntax, domain separation, uniqueness/pseudorandomness games, and ROM/QROM proof sketches) is in [SECURITY.md](./SECURITY.md); full QROM proof tightening, multi-user adaptive corruption, and seed-chain composition remain.
 2. Transition: running ECVRF and the hash scheme side by side across a protocol upgrade.
 
 ## 9. References
