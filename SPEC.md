@@ -45,7 +45,7 @@ Sources: `abft-parameters.md`, `abft-messages.md`, `abft-player-state.md`, `abft
 
 ### 4.1 Slot secrets
 
-The participant holds a 32-byte master seed `K`. Every secret is derived from it, so nothing else needs to be stored. `K` MUST be sampled fresh and independently for every key registration. It MUST NOT be reused across registrations, accounts or validity ranges.
+The participant holds a 32-byte master seed `K`. Every secret is derived from it, so nothing else needs to be stored. `K` MUST be sampled fresh and independently for every key registration. It MUST NOT be reused across registrations, accounts or validity ranges. No protocol check can detect reuse, so this is a requirement on key-generation tooling: it draws `K` from a cryptographic random source at each registration and does not accept a caller-supplied seed. If `K` is derived from a longer-lived secret, the derivation MUST include a value that is unique to the registration.
 
 For account address `I` (32 bytes), the key's first valid round `VoteFirst`, and slot index `i`:
 
@@ -54,7 +54,7 @@ top_i   = H("HScp" || K || I || enc64(VoteFirst) || enc64(i))
 fr_i[j] = H("HSfp" || K || I || enc64(VoteFirst) || enc64(i) || enc8(j))   j in {Late, Redo, Down}
 ```
 
-Binding `VoteFirst` separates successive keys of one account. Slot indices are relative to `VoteFirst`, so without it two registrations of the same account would use the same hash tweaks, and a reused `K` would reproduce the same secrets for different rounds. With it, registrations with different `VoteFirst` never share a tweak. Two registrations with the same `(I, VoteFirst)` are separated only by their fresh `K`, which is why reuse is forbidden: with the same `K` and a different `VoteLast`, a pool leaf of one key is a main-region leaf of the other.
+Binding `VoteFirst` separates successive keys of one account. Slot indices are relative to `VoteFirst`, so without it two registrations of the same account would use the same hash tweaks, and a reused `K` would reproduce the same secrets for different rounds. With it, registrations with different `VoteFirst` never share a tweak. Two registrations with the same `(I, VoteFirst)` are allowed. They are separated by their fresh `K`, and the security bound absorbs them with a negligible loss ([SECURITY.md](./SECURITY.md), Theorem 2). No consensus rule forbids repeating a `VoteFirst`; one would need new ledger state, since an account record holds only its current key. Reusing `K` is what must not happen: with the same `K`, the same `VoteFirst` and a different `VoteLast`, a pool leaf of one key is a main-region leaf of the other, so a reveal under one key makes the account's own selection under the other predictable.
 
 ### 4.2 Per-slot structure: steps
 
@@ -245,7 +245,7 @@ Canonical consensus votes and certificates remain self-contained (full paths), w
 ## 7. Security considerations
 
 - **Uniqueness.** The root binds one value per (slot, step). Two valid openings for the same index require a hash collision. This is uniqueness of the credential and of the outputs derived from it (sortition output, tie-break, seed input). It is not uniqueness of the proposal: a selected proposer can still sign several block payloads with one credential, and that remains the business of agreement's equivocation handling.
-- **Key rotation.** Each registration uses a fresh master seed, and `VoteFirst` is bound into every secret-bearing hash (section 4.1). The pseudorandomness theorems in [SECURITY.md](./SECURITY.md) cover any number of registrations per account as long as no two share `(I, VoteFirst)`; that remaining case is an open question.
+- **Key rotation.** Each registration uses a fresh master seed, and `VoteFirst` is bound into every secret-bearing hash (section 4.1). The ROM pseudorandomness theorem in [SECURITY.md](./SECURITY.md) covers any number of registrations per account, including ones that repeat `(I, VoteFirst)`. Reusing a master seed is outside it and harms only the account that does so.
 - **Secrecy before reveal.** Unselected participants reveal nothing. Paths expose only hashes of neighbouring leaves.
 - **Grinding at registration.** Prevented by the balance lookback, as today.
 - **Predictability from pool reuse.** Estimated, not bounded, by the tables in section 5, and limited to participants who revealed in the earlier use.
@@ -264,9 +264,8 @@ Canonical consensus votes and certificates remain self-contained (full paths), w
    - Proof sketches: the QROM multi-challenge bound and the QROM half of seed-chain composition.
 2. **Consensus-level security.** The cryptographic results do not by themselves show that Algorand's agreement and seed-lookback guarantees survive. That needs a separate argument covering predictable recovery committees after pool reuse, the chain-ordering leak, and the re-proposal rule relied on in section 4.6, under the specification's assumption of at least 80% honest online stake.
 3. **Worst-case serialized sizes.** Measure votes, packed votes, proposal payloads, bundles with equivocations, certificates, and block-plus-certificate responses, then choose between raising limits, lowering the maximum depth, and deduplicating paths (section 6).
-4. **Repeated `(I, VoteFirst)`.** Decide whether re-registering with the same first valid round is forbidden or extend the pseudorandomness proofs to cover it.
-5. **Shared test vectors** between the Lean definitions and a reference implementation, especially at tree-depth boundaries and for fast-recovery openings.
-6. **Transition:** running ECVRF and the hash scheme side by side across a protocol upgrade.
+4. **Shared test vectors** between the Lean definitions and a reference implementation, especially at tree-depth boundaries and for fast-recovery openings.
+5. **Transition:** running ECVRF and the hash scheme side by side across a protocol upgrade.
 
 ## 9. References
 
