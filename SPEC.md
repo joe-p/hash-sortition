@@ -203,7 +203,7 @@ For Balanced across lifetimes: ~8 s at `R = 100k`, ~130 s at `R = 3M`, ~17.5 min
 
 ## 8. Open questions
 
-1. External cryptographic review of [SECURITY.md](./SECURITY.md) (which now covers syntax, domain separation, completeness, malicious-key uniqueness, multi-user adaptive-corruption ROM and QROM pseudorandomness, and seed-chain composition) and optional machine-checked verification.
+1. External cryptographic review of [SECURITY.md](./SECURITY.md) (whose algebraic, completeness, malicious-key uniqueness, and pool-isolation proofs are machine-checked in Lean 4 under [formal/](./formal/) via `mise run verify`; ROM/QROM game hops are complete in prose and candidates for EasyCrypt/qrhl-tool mechanization).
 2. Transition: running ECVRF and the hash scheme side by side across a protocol upgrade.
 
 ## 9. References

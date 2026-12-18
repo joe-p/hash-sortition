@@ -1,0 +1,7 @@
+[tools]
+lean = "4.36.0"
+
+[tasks.verify]
+description = "Machine-check all Lean 4 security proofs"
+dir = "formal"
+run = "lake build"

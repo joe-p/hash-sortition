@@ -472,13 +472,20 @@ To streamline external cryptographic review, the table below maps each component
 
 ---
 
-## 6. Remaining Optional Hardening & Machine Verification
+## 6. Machine Verification & Remaining Optional Work
 
-All core cryptographic and consensus-composition proofs (completeness, malicious-key uniqueness, multi-user adaptive-corruption ROM and QROM pseudorandomness, and seed-chain composition) have been audited and tightened in prose form. Optional next steps before specification freeze:
+### 6.1 Machine-Checked Proofs (Lean 4)
+The algebraic, encoding, completeness, uniqueness, and pool-isolation results in this document are machine-checked in Lean 4 (pinned via [mise.toml](./mise.toml) and [mise.lock](./mise.lock), with zero external dependencies, zero `sorry`, and only standard Lean axioms `propext`, `Classical.choice`, `Quot.sound`). Run `mise install && mise run verify` to reproduce:
 
-1. **Machine-checked verification:**
-   - **Lean 4** (deterministic/algebraic core): formally verify bit-exact encoding injectivity, Proposition 1 (completeness), Theorem 1 & Corollary 1 (collision extraction from malicious-key uniqueness), and Lemma 2 (pool isolation of period-0 seed secrets).
-   - **EasyCrypt** (computational ROM proofs): formally verify Theorem 2 and the ROM half of Theorem 4 via EasyCrypt's `pRHL` identical-until-bad / lazy-sampling ROM modules (and optionally **EasyCrypt-QROM / qrhl-tool** for Lemma 1 and Theorem 3).
-   - **Go executable spec + property tests / test vectors:** lock down exact byte layouts and cross-check against `go-algorand`.
+| Module | Verified Results |
+|---|---|
+| [formal/HashSortition/Domain.lean](./formal/HashSortition/Domain.lean) | Injectivity of `enc8`/`enc64` and all fixed-length message constructors; exact byte lengths matching §1.2 (`76`–`125` B); single-block SHA-512/256 bound (`≤ 111` B) for all keygen/chain/tree hashes; pairwise distinctness and prefix-freeness of all 12 `HS*` tags against all existing Algorand `HashID` prefixes |
+| [formal/HashSortition/Spec.lean](./formal/HashSortition/Spec.lean) | Full-tree invariant $R \cdot P + M = 2^d$, $M > 0$, `mapLeafIndex_lt_numLeaves`, recommended parameter table checks (`R = 1, 100k, 3M, 2^24`), and exact definitions of `Map`, `KeyGen`, `Eval`, `TieBreak`, `SeedOut`, and canonical `Verify` |
+| [formal/HashSortition/Completeness.lean](./formal/HashSortition/Completeness.lean) | **Proposition 1** (`proposition1_completeness`): `Verify(pk, idx, Q, Eval(sk, pk, idx, Q)) = true` |
+| [formal/HashSortition/Uniqueness.lean](./formal/HashSortition/Uniqueness.lean) | **Theorem 1** (`theorem1_uniqueness`), **Corollary 1** (`corollary1_opening_uniqueness`, $Q$-independent), and **Corollaries 1b–1c** (`corollary1_tiebreak_uniqueness`, `corollary1_seedOut_uniqueness`) via explicit constructive collision extractor `extractOpeningCollision` |
+| [formal/HashSortition/PoolIsolation.lean](./formal/HashSortition/PoolIsolation.lean) | **Lemma 2** (`lemma2_period_zero_main_region`, `lemma2_pool_isolation`, `lemma2_period_zero_unexposed`) and main-region partial-order freshness (`main_region_partial_order_freshness`) |
+
+### 6.2 Remaining Optional Work
+1. **Probabilistic / Quantum machine verification:** formalizing the ROM game hops (Theorem 2 and the ROM half of Theorem 4) in **EasyCrypt** (`pRHL` + `PROM`), and optionally the QROM hops (Lemma 1 and Theorem 3) in **qrhl-tool** / EasyCrypt-QROM.
 2. **Protocol upgrade / dual-mode transition analysis:** formalizing the transition window where ECVRF and hash-based sortition keys coexist across a consensus upgrade (including `keyreg`, `verifyProposer`, `AgreementVoteTagMaxSize`, and seed-chain continuity across the activation round).
 3. **Unified compressed-oracle QROM tightening (optional):** replacing the elementary $q_C$/$T_{\mathrm{rnd}}$ hybrid in Corollary 2 and Theorem 4 with a unified compressed-oracle `BadDB` proof to remove the linear $T_{\mathrm{rnd}}$ factor from the QROM seed-chain bound.

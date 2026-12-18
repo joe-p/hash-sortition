@@ -1,0 +1,6 @@
+name = "hash_sortition"
+version = "0.1.0"
+defaultTargets = ["HashSortition"]
+
+[[lean_lib]]
+name = "HashSortition"
