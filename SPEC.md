@@ -169,6 +169,22 @@ Today the proposer publishes a second VRF proof (`SeedProof`), evaluated over `"
 
 The proposer's only influence remains withholding its proposal.
 
+### 4.7 Network message limits
+
+Credentials are up to twelve times larger than an ECVRF proof, so the limits that cover them change. The measurements behind these values are in section 6.
+
+| Limit | Today | New value |
+|---|---|---|
+| `network.MaxMessageLength` | 6 MiB | 10 MiB (10,485,760) |
+| `VoteBundleTagMaxSize` | 6 MiB | 10 MiB (10,485,760) |
+| `AgreementVoteTagMaxSize`, `VotePackedTagMaxSize` | 1,228 | `UnauthenticatedVoteMaxSize()` with a credential field bounded at `(4 + 26) * 32 = 960` bytes: 2,028 |
+| `ProposalPayloadTagMaxSize` | 5,250,618 | `TransmittedPayloadMaxSize()` with the same credential bound and a seed opening bounded at `(2 + 26) * 32 = 896` bytes: 5,252,154 |
+
+- The credential and seed-opening fields MUST carry an `allocbound` equal to the byte counts above, so that a decoder rejects an oversize field before allocating. The exact length for the key's depth is then enforced by the verifier (section 4.5).
+- 10 MiB is the value `fetcherMaxBlockBytes` already allows for HTTP block fetches. It covers the largest message in section 6, a Down bundle at depth 26 in which every vote is an equivocation (8.07 MiB), and a full block with a weight-1 certificate (6.31 MiB).
+- Nodes disconnect peers that send messages above their limit. The raised limits MUST therefore ship in a release that precedes the consensus upgrade enabling hash sortition, and that upgrade MUST NOT be supported by any release still carrying the old limits.
+- The vote and proposal-payload values are fixed by `TestMaxSizesCorrect` and are to be re-read from the generated msgp code at integration time; the figures here assume no other change to those types.
+
 ## 5. Parameters and endurance
 
 A pool slot is consumed each time a period `p >= P` is entered. `DeadlineTimeout(0)` is 4 s and `DeadlineTimeout(p)` is 17 s for `p > 0`, so the fastest sustained burn depends on `P`:
@@ -247,7 +263,7 @@ What follows from the table:
 - **Bundles with equivocation can exceed 6 MiB.** Each equivocation vote costs 558 bytes more than a plain vote (a second signature and two proposal values). `makeBundle` packs plain votes first and adds equivocation votes only to reach the threshold. A weight-1 Down bundle exceeds the limit once it holds more than 675 equivocation votes at depth 26 (15% of the threshold), 1,460 at depth 23 (32%), or 2,506 at depth 19 (55%). A weight-1 Next bundle exceeds it above 2,793 at depth 26 and never at depth 19. Under the 80% honest-stake assumption the depth-23 and depth-19 cases need more equivocating weight than the adversary is expected to hold; the depth-26 Down case does not.
 - **Block plus certificate exceeds 6 MiB at every depth** when a full block meets a weight-1 certificate. The websocket block service (`UniEnsBlockReq`) sends both in one message under `MaxMessageLength`. The HTTP block fetcher allows 10 MiB (`fetcherMaxBlockBytes`) and is not affected. With a full block, 1.0 MiB is left for the certificate, which holds about 1,039 weight-1 votes at depth 19, 922 at depth 23 and 850 at depth 26, against a threshold of 1,112.
 
-Recommendation: raise `network.MaxMessageLength` and `VoteBundleTagMaxSize` to 10 MiB, the value the HTTP block fetcher already uses. That covers every row of the table, including the all-equivocation Down bundle at depth 26 (8.07 MiB), without changing the certificate format or lowering the maximum depth. Nodes drop peers that send oversize messages, so the new limits have to be deployed in a release before the consensus upgrade that enables hash sortition. Path deduplication inside bundles then becomes a bandwidth optimisation and is not needed for correctness.
+Section 4.7 therefore raises `network.MaxMessageLength` and `VoteBundleTagMaxSize` to 10 MiB. That covers every row of the table without changing the certificate format or lowering the maximum depth. Path deduplication inside bundles then becomes a bandwidth optimisation and is not needed for correctness.
 
 All-weight-1 committees are far from typical; a typical bundle has about 500 distinct voters. The typical cost is bandwidth and storage, covered next.
 
@@ -282,7 +298,7 @@ Canonical consensus votes and certificates remain self-contained (full paths), w
    - Complete in prose, not mechanized: ROM pseudorandomness and single-challenge QROM pseudorandomness. These are candidates for EasyCrypt or qrhl-tool.
    - Proof sketches: the QROM multi-challenge bound and the QROM half of seed-chain composition.
 2. **Consensus-level security.** The cryptographic results do not by themselves show that Algorand's agreement and seed-lookback guarantees survive. That needs a separate argument covering predictable recovery committees after pool reuse, the chain-ordering leak, and the re-proposal rule relied on in section 4.6, under the specification's assumption of at least 80% honest online stake.
-3. **Message-size limits.** Section 6 measures worst-case sizes and recommends raising `network.MaxMessageLength` and `VoteBundleTagMaxSize` to 10 MiB. Open: whether go-algorand maintainers accept that over a lower maximum depth or path deduplication, the rollout order for the new limits, and a measurement of packed (`vpack`) votes, which needs the codec extension of section 6 to exist first.
+3. **Message-size limits.** Section 4.7 sets the new limits from the measurements in section 6. Open: confirmation of the two msgp-derived constants against a real go-algorand integration, and a measurement of packed (`vpack`) votes, which needs the codec extension of section 6 to exist first.
 4. **Independent implementations.** [ref/](./ref/) is checked against the Lean definitions with a toy hash and publishes SHA-512/256 vectors in `ref/testdata/vectors.json`, including both sides of a tree-depth boundary and every fast-recovery opening. A second implementation checked against those vectors is still needed, as is a go-algorand integration.
 5. **Transition:** running ECVRF and the hash scheme side by side across a protocol upgrade.
 
