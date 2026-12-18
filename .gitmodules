@@ -1,0 +1,6 @@
+[submodule "algorand-specs"]
+	path = algorand-specs
+	url = https://github.com/algorandfoundation/specs
+[submodule "go-algorand"]
+	path = go-algorand
+	url = https://github.com/algorand/go-algorand
