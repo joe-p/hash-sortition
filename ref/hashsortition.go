@@ -57,6 +57,7 @@ type Tree struct {
 }
 
 var (
+	ErrParams   = errors.New("hashsortition: protocol constants are not valid")
 	ErrKeyRange = errors.New("hashsortition: key validity range is not well-formed")
 	ErrRound    = errors.New("hashsortition: round outside key validity range")
 	ErrStep     = errors.New("hashsortition: invalid step")
@@ -65,21 +66,38 @@ var (
 // ValidStep reports whether s is in {0..38, 253, 254, 255}.
 func ValidStep(s uint8) bool { return s < ChainLen || s >= StepLate }
 
+// Validate checks the constraints of SECURITY.md 1.1: P, rho, M_min and R_max
+// are at least 1, and d_max <= 63, computed without overflow. Because the leaf
+// count R*P + M_base grows with R, d_max bounds d for every well-formed key, so
+// Derive's arithmetic cannot overflow once Validate has passed.
+func (p Params) Validate() error {
+	if p.P == 0 || p.Rho == 0 || p.MMin == 0 || p.RMax == 0 {
+		return ErrParams
+	}
+	hi, rp := bits.Mul64(p.RMax, p.P)
+	if hi != 0 {
+		return ErrParams
+	}
+	n, carry := bits.Add64(rp, max(p.MMin, rp/p.Rho), 0)
+	if carry != 0 || n > 1<<63 {
+		return ErrParams
+	}
+	return nil
+}
+
 // Derive applies the key-validity rules of SPEC.md 4.4 and computes (R, d, M).
 // The lifetime is compared before adding 1 so that R cannot overflow.
 func (p Params) Derive(fv, lv uint64) (Tree, error) {
+	if err := p.Validate(); err != nil {
+		return Tree{}, err
+	}
 	if lv == 0 || fv > lv || lv-fv > p.RMax-1 {
 		return Tree{}, ErrKeyRange
 	}
 	r := lv - fv + 1
 	mBase := max(p.MMin, r*p.P/p.Rho)
 	n := r*p.P + mBase
-	d := bits.Len64(n - 1) // ceil(log2 n) for n >= 1
-	if d > 63 {
-		// SECURITY.md allows d <= 64; this implementation indexes leaves with
-		// uint64 shifts and stops one short.
-		return Tree{}, ErrKeyRange
-	}
+	d := bits.Len64(n - 1) // ceil(log2 n) for n >= 1; d <= 63 by Validate
 	return Tree{R: r, MBase: mBase, D: d, M: (uint64(1) << d) - r*p.P}, nil
 }
 

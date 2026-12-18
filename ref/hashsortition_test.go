@@ -82,6 +82,43 @@ func TestKeyValidityRules(t *testing.T) {
 	}
 }
 
+func TestParamsValidate(t *testing.T) {
+	if err := Recommended.Validate(); err != nil {
+		t.Fatalf("Recommended rejected: %v", err)
+	}
+	for _, c := range []struct {
+		name string
+		p    Params
+		ok   bool
+	}{
+		{"P = 0", Params{P: 0, Rho: 6, MMin: 4, RMax: 16}, false},
+		{"rho = 0", Params{P: 2, Rho: 0, MMin: 4, RMax: 16}, false},
+		{"M_min = 0", Params{P: 2, Rho: 6, MMin: 0, RMax: 16}, false},
+		{"R_max = 0", Params{P: 2, Rho: 6, MMin: 4, RMax: 0}, false},
+		{"R_max * P overflows", Params{P: 2, Rho: 6, MMin: 4, RMax: 1 << 63}, false},
+		{"R_max * P + M_base overflows", Params{P: 1, Rho: 1, MMin: 1, RMax: 1 << 63}, false},
+		{"d_max = 64", Params{P: 1, Rho: 1, MMin: 1, RMax: 1<<62 + 1}, false},
+		{"d_max = 63", Params{P: 1, Rho: 1, MMin: 1, RMax: 1 << 62}, true},
+		{"toy", Params{P: 2, Rho: 6, MMin: 4, RMax: 16}, true},
+	} {
+		err := c.p.Validate()
+		if (err == nil) != c.ok {
+			t.Errorf("%s: Validate() = %v, want ok=%v", c.name, err, c.ok)
+		}
+		if !c.ok {
+			if _, err := c.p.Derive(1, 1); err == nil {
+				t.Errorf("%s: Derive accepted invalid params", c.name)
+			}
+		}
+	}
+	// The largest lifetime under d_max = 63 derives without overflow.
+	p := Params{P: 1, Rho: 1, MMin: 1, RMax: 1 << 62}
+	tr, err := p.Derive(0, 1<<62-1)
+	if err != nil || tr.D != 63 || tr.R*p.P+tr.M != 1<<63 {
+		t.Errorf("Derive at R_max = 2^62: %+v, %v", tr, err)
+	}
+}
+
 func allSteps() []uint8 {
 	s := []uint8{StepLate, StepRedo, StepDown}
 	for i := 0; i < ChainLen; i++ {
