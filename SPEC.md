@@ -77,7 +77,10 @@ leaf_i = H("slot" || c_0 || H(H(fr_i[Late]) || H(H(fr_i[Redo]) || H(fr_i[Down]))
 
 Next-steps beyond 35 are unreachable in practice (2^36 x 2 s is over 4,000 years) and can be declared invalid.
 
-*Alternative:* replace the chain with a small Merkle tree of about 42 values per slot. It removes all ordering concerns (section 7) at the price of roughly 190 more bytes per credential and about twice the keygen work.
+*Alternatives considered:*
+
+- **Hybrid (independent `propose`/`soft`/`cert` + chain for `next_0..next_35`).** Placing `propose`, `soft`, and `cert` as three independent leaves at depth 2 of the slot eliminates `next`-to-normal cross-step leakage (both in-flight and across pool reuse) for +32 bytes on normal votes and stored certs (832 bytes at depth 23) and ~12% more keygen work (~56 vs 50 hashes/slot). Not chosen as the default because it adds a third in-slot structure and costs 32 bytes on every normal vote/cert for a leak that `step <= cert` already makes negligible.
+- **Full 42-leaf mini-tree (rejected).** Removes all cross-step leakage, but each leaf needs a PRF call, a leaf hash, and ~1 internal hash (~126 hashes/slot, ~2.5x keygen) and 6 in-slot siblings (+160 bytes on every normal vote and stored cert, 960 bytes at depth 23).
 
 ### 4.3 Slot indexing: rounds and periods
 
@@ -184,7 +187,7 @@ For Balanced across lifetimes: ~8 s at `R = 100k`, ~130 s at `R = 3M`, ~17.5 min
 - **Grinding at registration.** Prevented by the balance lookback, as today.
 - **Predictability from pool reuse.** Bounded by the table in section 5 and limited to participants who revealed in the earlier use.
 - **Own-credential foresight.** A participant can compute its own selection for any future period of a round once the seed is known. This is also true of the current VRF.
-- **Chain ordering leak.** Revealing a next-step value exposes that participant's soft and cert values for the same period. Both the spec (`abft-broadcast-rules.md`) and go-algorand (`agreement/player.go`) only cast cert votes while `step <= cert`, so an honest participant never casts a cert vote after entering `next_0`; exposure is limited to identifying its cert selection while an already-sent cert vote is still in flight (or if the node deviates from the protocol). Low impact; removed entirely by the mini-tree alternative.
+- **Chain ordering leak.** Revealing a next-step value exposes that participant's soft and cert values for the same period. Both the spec (`abft-broadcast-rules.md`) and go-algorand (`agreement/player.go`) only cast cert votes while `step <= cert`, so an honest participant never casts a cert vote after entering `next_0`; within-period exposure is limited to identifying its cert selection while an already-sent cert vote is still in flight (or if the node deviates from the protocol). On a pool-slot collision, revealing `next_0` on the earlier use also exposes `propose`/`soft`/`cert` for that slot even if the participant was not selected for them the first time. Low impact given rare pool reuse; mitigated for normal steps by the hybrid alternative or removed entirely by a full mini-tree.
 - **Fast recovery.** The same three values are reused every 300 seconds within a period, matching current behaviour.
 - **Key compromise.** A stolen master seed exposes all future selections, as a stolen VRF key does today. A ratcheting derivation could give forward secrecy at the cost of harder path generation.
 - **No dangerous state.** Unlike stateful hash-based signatures, revealing the same value twice is harmless.
@@ -192,10 +195,9 @@ For Balanced across lifetimes: ~8 s at `R = 100k`, ~130 s at `R = 3M`, ~17.5 min
 
 ## 8. Open questions
 
-1. Chain or mini-tree per slot?
-2. Should upper-path caching be specified for gossip, and how do stored certificates stay compact?
-3. Formal mapping of this construction onto the iVRF security definitions (modified uniqueness and pseudorandomness).
-4. Transition: running ECVRF and the hash scheme side by side across a protocol upgrade.
+1. Should upper-path caching be specified for gossip, and how do stored certificates stay compact?
+2. Formal mapping of this construction onto the iVRF security definitions (modified uniqueness and pseudorandomness).
+3. Transition: running ECVRF and the hash scheme side by side across a protocol upgrade.
 
 ## 9. References
 
