@@ -132,7 +132,7 @@ structure Params where
   hrho  : 1 ≤ rho
   hMmin : 1 ≤ M_min
   hRmax : 1 ≤ R_max
-  hdMax : ceilLog2 (R_max * P + max M_min (R_max * P / rho)) ≤ 64
+  hdMax : ceilLog2 (R_max * P + max M_min (R_max * P / rho)) ≤ 63
 
 /-- Recommended Balanced protocol constants (`SPEC.md` §1, `SECURITY.md` §1.1). -/
 def recommendedParams : Params where
@@ -183,10 +183,10 @@ theorem deriveTreeParams_full_tree (cfg : Params) (r_fv r_lv : UInt64) :
     max cfg.M_min ((r_lv.toNat - r_fv.toNat + 1) * cfg.P / cfg.rho))
   omega
 
-/-- A key whose lifetime is within `R_max` has depth `d ≤ d_max ≤ 64`. -/
-theorem deriveTreeParams_d_le_64 (cfg : Params) (r_fv r_lv : UInt64)
+/-- A key whose lifetime is within `R_max` has depth `d ≤ d_max ≤ 63`. -/
+theorem deriveTreeParams_d_le_63 (cfg : Params) (r_fv r_lv : UInt64)
     (hR : r_lv.toNat - r_fv.toNat + 1 ≤ cfg.R_max) :
-    (deriveTreeParams cfg r_fv r_lv).d ≤ 64 := by
+    (deriveTreeParams cfg r_fv r_lv).d ≤ 63 := by
   simp only [deriveTreeParams]
   refine Nat.le_trans (ceilLog2_mono ?_) cfg.hdMax
   have h1 : (r_lv.toNat - r_fv.toNat + 1) * cfg.P ≤ cfg.R_max * cfg.P :=
@@ -194,6 +194,11 @@ theorem deriveTreeParams_d_le_64 (cfg : Params) (r_fv r_lv : UInt64)
   have h2 : (r_lv.toNat - r_fv.toNat + 1) * cfg.P / cfg.rho ≤ cfg.R_max * cfg.P / cfg.rho :=
     Nat.div_le_div_right h1
   omega
+
+theorem deriveTreeParams_d_le_64 (cfg : Params) (r_fv r_lv : UInt64)
+    (hR : r_lv.toNat - r_fv.toNat + 1 ≤ cfg.R_max) :
+    (deriveTreeParams cfg r_fv r_lv).d ≤ 64 :=
+  Nat.le_succ_of_le (deriveTreeParams_d_le_63 cfg r_fv r_lv hR)
 
 /-- Concrete parameter table sanity checks matching `SPEC.md` §5. -/
 theorem recommended_R_1 :
