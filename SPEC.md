@@ -27,21 +27,19 @@ From the Algorand specifications (`algorand-specs` submodule) and the reference 
 | Sortition is per (round, period, step) | | One secret per round is not enough: revealing it at the proposal step would expose the participant's selection for every later step |
 | Periods are 64-bit integers | effectively unbounded | The number of slots cannot be fixed in advance |
 | Steps are 8-bit integers; 0, 1, 2, 3 are Propose, Soft, Cert, first Next; 253, 254, 255 are Late, Redo, Down | bounded (go-algorand stores `uint64` but rejects votes and bundles with step > 255) | Steps within a period can be covered by a fixed structure |
-| Next-step timeouts double: next_j fires in [DeadlineTimeout(p) + (2^j - 1) lambda, DeadlineTimeout(p) + (2^(j+1) - 1) lambda] (spec text: DeadlineTimeout(p) + 2^s lambda + u) | lambda = 2 s | About 36 next-steps span thousands of years |
-| A new period begins on a quorum (a bundle after Cert in p-1, or a soft bundle in p) | | A partition with no quorum does not consume periods |
+| Next-step timeouts double: `next_0` fires at `DeadlineTimeout(p)`; `next_j` (j >= 1) fires in `[DeadlineTimeout(p) + (2^j - 1) lambda, DeadlineTimeout(p) + (2^(j+1) - 1) lambda)` (spec text: `DeadlineTimeout(p) + 2^s lambda + u`) | lambda = 2 s | About 36 next-steps span thousands of years |
+| A new period begins on a quorum (a bundle after Cert in p-1, a soft bundle in p, or in go-algorand a future-period cert bundle without the payload) | | A partition with no quorum does not consume periods |
 | DeadlineTimeout(p) for p > 0 | 17 s | Estimated ceiling of about 5,080 periods per day under attack |
 | Fast recovery repeats every lambda_f on the same (r, p, step) | 300 s | Recovery committees are already re-selected with the same credential |
 | Seed lookback, refresh interval, balance lookback | 2, 80, 320 rounds | Keys registered through the normal path are fixed before the seed is known |
 | Seed takes proposer input only if the proposal's *original* period is 0 | | Only the period-0 proposer contributes a reveal to the seed; a period-0 block re-proposed in a later period still carries it |
-| Committee sizes | Soft 2,990; Cert 1,500; Next 5,000; Late 500; Redo 2,400; Down 6,000 | Credential size matters most in recovery |
-| Sortition output | `H(VRF(sk, selector) \|\| address)`, selector = (seed of r - 2, r, p, s) | The address is hashed in so that accounts sharing a key are not selected together |
-| Seed contribution | A second VRF proof over `Q_{r-2}` alone, `alpha = H(address, VRF(sk, Q_{r-2}))` | Separate from the proposal credential today |
+| Committee sizes | Propose 20; Soft 2,990; Cert 1,500; Next 5,000; Late 500; Redo 2,400; Down 6,000 | Credential size matters most in recovery |
+| Sortition output | `H("CR" \|\| msgpack({v: VRF(sk, "AS" \|\| msgpack(selector)), m: address}))` (domain-separated since v16), selector = (seed of r - 2, r, p, s); proposal tie-breaking hashes the same struct with counter `i = 1..weight` | The address is hashed in so that accounts sharing a key are not selected together; tie-breaking must be domain-separated from weight selection |
+| Seed contribution | A second VRF proof (`SeedProof`) over `"SD" \|\| Q_{r-2}` alone; `alpha = H("PS" \|\| msgpack({addr, vrf}))` for p = 0 or `H("SD" \|\| Q_{r-2})` for p > 0; final `Q = H("PS" \|\| msgpack({alpha, hist}))` | Separate from the proposal credential today |
 | ECVRF sizes | proof 80 bytes, output 64 bytes, public key 32 bytes | |
-| Key validity | `MaxKeyregValidPeriod` = 16,777,215 rounds | |
+| Key validity | `MaxKeyregValidPeriod` = 16,777,215 rounds (go-algorand enforces `VoteLast - VoteFirst <= 16,777,215`; spec writes `<`); recommended maximum 3,000,000 rounds | |
 
-Sources: `abft-parameters.md`, `abft-messages.md`, `keys-vrf.md`, `ledger-parameters.md`; go-algorand `agreement/types.go`, `agreement/selector.go`, `agreement/proposal.go`, `data/committee/credential.go`, `crypto/vrf.go`, `config/consensus.go`.
-
-Not verified: the 3,000,000-round recommended key validity, which comes from the developer documentation, not the specs or the code.
+Sources: `abft-parameters.md`, `abft-messages.md`, `abft-player-state.md`, `abft-state-transitions.md`, `abft-broadcast-rules.md`, `keys-vrf.md`, `ledger-parameters.md`, `ledger-txn-keyreg.md`; go-algorand `agreement/types.go`, `agreement/selector.go`, `agreement/proposal.go`, `agreement/player.go`, `agreement/vote.go`, `agreement/bundle.go`, `data/committee/credential.go`, `data/transactions/keyreg.go`, `crypto/vrf.go`, `config/consensus.go`.
 
 ## 4. Construction
 
@@ -92,7 +90,7 @@ Pool indices are fixed by public data, so a participant cannot choose which leaf
 
 There is no exhaustion point and no fallback rule: secrecy in recovery periods degrades gradually as the pool fills (section 5).
 
-*Rejected alternative: sequential pool with an on-chain counter.* Indexing the pool by a running count of overflow periods avoids reuse entirely, but needs every node to agree on how many periods each past round consumed. Certificates do not appear to be unique: `Certificate.Authenticate` checks the step, round and proposal but not the period (go-algorand `agreement/certificate.go`), and the block header records no period. A node can therefore hold a valid certificate from any period in which the value reached a cert quorum, so that count is not a consensus value without further machinery. It also creates a cliff when the pool runs out. Whether two periods can reach cert quorum on the same value in practice is not yet demonstrated.
+*Rejected alternative: sequential pool with an on-chain counter.* Indexing the pool by a running count of overflow periods avoids reuse entirely, but needs every node to agree on how many periods each past round consumed. Certificates are not unique per period: `Certificate.Authenticate` checks the step, round and proposal but not the period (go-algorand `agreement/certificate.go`), and the block header records no period (`data/bookkeeping/block.go`). Under a message delay, two periods can both reach cert quorum on the same value — for example, cert votes in period p certify the block for some nodes while arriving past `DeadlineTimeout(p)` for the rest, who next-vote the block into p+1, soft-vote it, and certify it again in p+1 (`agreement/player.go`). Different nodes can therefore hold valid certificates from different periods, so the period count is not a consensus value without recording it in the block header. A sequential pool also creates a cliff when it runs out.
 
 ### 4.4 Registration
 
@@ -103,7 +101,7 @@ The Merkle root (32 bytes) replaces the VRF selection key in the key registratio
 To claim selection for (r, p, s), the participant publishes:
 
 - the step value (`c_k` or `fr[j]`),
-- the sibling data inside the slot (one or two hashes),
+- the sibling data inside the slot (one hash for ordered steps, two for Late, three for Redo or Down),
 - the Merkle path from `leaf_i` to the root.
 
 The verifier:
@@ -111,18 +109,18 @@ The verifier:
 1. computes the slot index from (r, p) and the voter's address;
 2. recomputes `leaf_i` from the revealed value and checks the path against the registered root;
 3. computes `out = H("sortition" || value || address || Q || r || p || s)`, where `Q` is the seed from round r - 2. The address is included for the same reason go-algorand hashes it into the VRF output: two accounts that register the same root must not be selected together;
-4. runs the existing stake-weighted sortition on `out`.
+4. runs the existing stake-weighted sortition on `out`. For the `propose` step with weight `w >= 1`, proposal tie-breaking computes `min_{i=1..w} H("tiebreak" || value || address || Q || r || p || s || i)` — domain-separated from `out`, matching `Credential.lowestOutput` in go-algorand so tie-breaking is not biased by selection.
 
 Leaf, chain and internal-node hashes must use distinct domain separators.
 
 ### 4.6 Seed computation
 
-Today the proposer publishes a second VRF proof (`SeedProof`), evaluated over `Q_{r-2}` alone and independent of the proposal credential, and `alpha = H(address || VRF(sk, Q_{r-2}))`. This design keeps the structure but replaces that second proof with a value already revealed:
+Today the proposer publishes a second VRF proof (`SeedProof`), evaluated over `"SD" || Q_{r-2}` alone and independent of the proposal credential, with `alpha = H("PS" || msgpack({addr, vrf}))` for original period 0 and `alpha = H("SD" || Q_{r-2})` otherwise. This design keeps the structure but replaces that second VRF with the period-0 propose secret already committed in slot (r, 0):
 
-- **Original period 0:** `alpha = H(I || H("seed" || c_1 || Q_{r-2}))`, where `I` is the proposer's address and `c_1` is its propose-step value for slot (r, 0). `c_1` is already revealed in the proposal, so no extra slot or proof is needed.
-- **Original period > 0:** unchanged; `alpha = H(Q_{r-2})`, no proposer input.
-- The rule keys on the proposal's *original* period, as in go-algorand. A period-0 block re-proposed and certified in a later period still carries its period-0 seed input, so `c_1` and its path from slot (r, 0) must remain verifiable then.
-- Re-randomisation is unchanged: in rounds where `r mod 160 < 2`, the digest of block r - 160 is mixed in.
+- **Original period 0:** `alpha = H(I || H("seed" || c_1 || Q_{r-2}))`, where `I` is the proposer's address and `c_1` is its propose-step value for slot (r, 0). No separate slot or second secret is needed.
+- **Original period > 0:** unchanged; `alpha = H("SD" || Q_{r-2})`, no proposer input.
+- The rule keys on the proposal's *original* period, as in go-algorand. Because `unauthenticatedProposal` is validated standalone (`verifyProposer`), its `PriorVote` is replaced by the re-proposer's vote in later periods, and resync broadcasts omit `PriorVote`, `unauthenticatedProposal` still carries the slot-(r, 0) opening (`c_1`, its in-slot sibling, and Merkle path) in place of `SeedProof` when `OriginalPeriod == 0`.
+- Re-randomisation is unchanged: the final seed hashes `alpha` with the history digest (`Q = H("PS" || msgpack({alpha, hist}))`), where `hist` is the digest of block r - 160 in rounds with `r mod 160 < 2` and zero otherwise.
 
 The proposer's only influence remains withholding its proposal.
 
@@ -155,7 +153,7 @@ The work parallelises almost linearly.
 
 **Storage.** The 32-byte master seed, plus an optional cache of subtree roots (about 220 KB for Balanced with 1,024-leaf subtrees). Rebuilding one subtree to produce a path takes on the order of 50,000 hashes, tens of milliseconds.
 
-**Credential size.** 32 bytes for the revealed value, 64 bytes of in-slot siblings, and 32 bytes per tree level: about 830 bytes at depth 23, against 80 bytes for an ECVRF proof. This is added to every vote and to stored certificates. Verifiers could cache upper tree levels per participant to shorten gossip messages; stored certificates would still carry full paths.
+**Credential size.** 32 bytes for the revealed value, 32 bytes of in-slot sibling data for ordered steps (64 bytes for Late, 96 bytes for Redo and Down), and 32 bytes per tree level: 800 bytes for ordered steps (including stored cert votes) and up to 864 bytes for fast recovery at depth 23, against 80 bytes for an ECVRF proof. This is added to every vote and to stored certificates. Verifiers could cache upper tree levels per participant to shorten gossip messages; stored certificates would still carry full paths.
 
 **Verification.** At most about 40 chain hashes plus about 25 tree hashes: roughly 20 microseconds at the measured rate. The iVRF paper reports 0.02 ms for evaluation and verification, faster than ECVRF.
 
@@ -166,7 +164,7 @@ The work parallelises almost linearly.
 - **Grinding at registration.** Prevented by the balance lookback, as today.
 - **Predictability from pool reuse.** Bounded by the table in section 5 and limited to participants who revealed in the earlier use.
 - **Own-credential foresight.** A participant can compute its own selection for any future period of a round once the seed is known. This is also true of the current VRF.
-- **Chain ordering leak.** Revealing a next-step value exposes that participant's soft and cert values for the same period. If cert votes can be cast after next-steps begin, late cert voters become identifiable. Low impact; removed entirely by the mini-tree alternative.
+- **Chain ordering leak.** Revealing a next-step value exposes that participant's soft and cert values for the same period. Both the spec (`abft-broadcast-rules.md`) and go-algorand (`agreement/player.go`) only cast cert votes while `step <= cert`, so an honest participant never casts a cert vote after entering `next_0`; exposure is limited to identifying its cert selection while an already-sent cert vote is still in flight (or if the node deviates from the protocol). Low impact; removed entirely by the mini-tree alternative.
 - **Fast recovery.** The same three values are reused every 300 seconds within a period, matching current behaviour.
 - **Key compromise.** A stolen master seed exposes all future selections, as a stolen VRF key does today. A ratcheting derivation could give forward secrecy at the cost of harder path generation.
 - **No dangerous state.** Unlike stateful hash-based signatures, revealing the same value twice is harmless.
@@ -174,12 +172,11 @@ The work parallelises almost linearly.
 
 ## 8. Open questions
 
-1. Certificate period appears non-unique across nodes (section 4.3). Confirm that two periods can actually certify the same value; this decides between the hashed pool and a sequential one.
-2. Chain or mini-tree per slot?
-3. Should upper-path caching be specified for gossip, and how do stored certificates stay compact?
-4. Should `R`, `P`, `M` be protocol constants or per-key choices?
-5. Formal mapping of this construction onto the iVRF security definitions (modified uniqueness and pseudorandomness).
-6. Transition: running ECVRF and the hash scheme side by side across a protocol upgrade.
+1. Chain or mini-tree per slot?
+2. Should upper-path caching be specified for gossip, and how do stored certificates stay compact?
+3. Should `R`, `P`, `M` be protocol constants or per-key choices?
+4. Formal mapping of this construction onto the iVRF security definitions (modified uniqueness and pseudorandomness).
+5. Transition: running ECVRF and the hash scheme side by side across a protocol upgrade.
 
 ## 9. References
 
