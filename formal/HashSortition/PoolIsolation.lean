@@ -166,4 +166,41 @@ theorem main_region_partial_order_freshness
   | fr j =>
     simp [stepToSlotPos, slotPosExposes]
 
+/-- **Main-Region Fast-Recovery Freshness:** on any main-region period `(r, p)`
+(`p < P`), a fast-recovery step `jStar` remains `Unexposed` as long as no query
+for the same `(r, p)` is that same fast-recovery step. Ordered steps and the
+other two fast-recovery steps never expose it. -/
+theorem main_region_fr_freshness
+    (cfg : Params) (H : HashFn) (pk : PubKey)
+    (r p : UInt64) (jStar : FRStep) (qEval : List Index)
+    (hvalid : (⟨r, p, .fr jStar⟩ : Index).ValidFor pk)
+    (hp : p.toNat < cfg.P)
+    (hqValid : ∀ idx' ∈ qEval, idx'.ValidFor pk)
+    (hqFr : ∀ idx' ∈ qEval, idx'.r = r → idx'.p = p → idx'.s ≠ .fr jStar) :
+    Unexposed cfg H pk ⟨r, p, .fr jStar⟩ qEval := by
+  unfold Unexposed
+  intro idx' hmem heq
+  have ⟨hr, hpEq⟩ := main_region_injective_and_pool_disjoint cfg H pk
+    ⟨r, p, .fr jStar⟩ idx' hvalid (hqValid idx' hmem) hp heq.symm
+  have hs := hqFr idx' hmem hr.symm hpEq.symm
+  cases hstep : idx'.s with
+  | ord s => simp [stepToSlotPos, slotPosExposes]
+  | fr j =>
+    simp only [stepToSlotPos, slotPosExposes]
+    intro hj
+    exact hs (by rw [hstep, hj])
+
+/-- **Freshness without a leaf collision (covers the pool region):** for any
+target index, main or pool, if no query maps to the target's leaf then the
+target is `Unexposed`. In the pool region (`p ≥ P`) this is the only route to
+freshness: whether two recovery periods share a leaf depends on `H("HSpl" ‖ …)`
+and is a probabilistic statement outside this development (`SECURITY.md` §4.1). -/
+theorem unexposed_of_no_leaf_collision
+    (cfg : Params) (H : HashFn) (pk : PubKey) (idxStar : Index) (qEval : List Index)
+    (hno : ∀ idx' ∈ qEval, (mapSlot cfg H pk idx').1 ≠ (mapSlot cfg H pk idxStar).1) :
+    Unexposed cfg H pk idxStar qEval := by
+  unfold Unexposed
+  intro idx' hmem heq
+  exact absurd heq (hno idx' hmem)
+
 end HashSortition

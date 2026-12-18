@@ -5,8 +5,13 @@ import HashSortition.Domain
 
 Formalizes the public parameters, tree sizing `(R, M_base, d, M)`, valid step
 set `S`, deterministic slot mapping `Map`, `KeyGen`, `Eval`, `TieBreak`,
-`SeedOut`, and canonical `Verify` parameterized over an arbitrary hash function
-`H : Bytes → Digest`.
+`SeedOut`, `VerifyOpening`, and `Verify`, parameterized over an arbitrary hash
+function `H : Bytes → Digest`.
+
+Trusted boundary: `Step`, `InSlotSib`, and `Proof` are typed structures. The
+step set (bytes `39..252` are not representable), the in-slot sibling shape,
+and 32-byte field widths are enforced by the types, so the theorems are about
+structured proofs; the byte-level wire parser of `SPEC.md` §4.5 is not modelled.
 -/
 
 namespace HashSortition
@@ -49,6 +54,29 @@ inductive SlotPos where
   | fr  (j : FRStep)
   deriving DecidableEq, Repr
 
+/-- The one-byte step encoding is injective: distinct steps hash distinct bytes. -/
+theorem Step.toUInt8_injective {s t : Step} (h : s.toUInt8 = t.toUInt8) : s = t := by
+  have hn := congrArg UInt8.toNat h
+  cases s with
+  | ord a =>
+    cases t with
+    | ord b =>
+      simp only [Step.toUInt8, UInt8.toNat_ofNat'] at hn
+      have ha := a.isLt; have hb := b.isLt
+      have : a.val = b.val := by omega
+      rw [Fin.ext this]
+    | fr j =>
+      have ha := a.isLt
+      cases j <;> simp only [Step.toUInt8, FRStep.toUInt8, UInt8.toNat_ofNat'] at hn <;>
+        (exfalso; revert hn; decide +revert)
+  | fr i =>
+    cases t with
+    | ord b =>
+      have hb := b.isLt
+      cases i <;> simp only [Step.toUInt8, FRStep.toUInt8, UInt8.toNat_ofNat'] at hn <;>
+        (exfalso; revert hn; decide +revert)
+    | fr j => cases i <;> cases j <;> first | rfl | (exfalso; revert hn; decide)
+
 def stepToSlotPos : Step → SlotPos
   | .ord s => .ord (s.val + 1) (by omega) (by unfold chainLen; omega)
   | .fr  j => .fr j
@@ -65,32 +93,55 @@ theorem le_two_pow_ceilLog2 (n : Nat) : n ≤ 2 ^ ceilLog2 n := by
     omega
   · rename_i h
     have hpos : n - 1 ≠ 0 := by omega
-    have hlt : n - 1 < 2 ^ (Nat.log2 (n - 1) + 1) := by
-      have := Nat.lt_log2_self (n := n - 1)
-      -- Wait: use Nat.log2_lt directly:
-      exact (Nat.log2_lt hpos).mp (Nat.lt_succ_self _)
+    have hlt : n - 1 < 2 ^ (Nat.log2 (n - 1) + 1) :=
+      (Nat.log2_lt hpos).mp (Nat.lt_succ_self _)
     omega
 
-/-- Protocol constants `(P, k, M_min, R_max)` (`SECURITY.md` §1.1). -/
+/-- `ceilLog2 n` is the least exponent whose power of two is at least `n`. -/
+theorem ceilLog2_le_iff (n m : Nat) : ceilLog2 n ≤ m ↔ n ≤ 2 ^ m := by
+  constructor
+  · intro h
+    exact Nat.le_trans (le_two_pow_ceilLog2 n) (Nat.pow_le_pow_right (by omega) h)
+  · intro h
+    unfold ceilLog2
+    split
+    · omega
+    · rename_i hn
+      have hpos : n - 1 ≠ 0 := by omega
+      have hlt : Nat.log2 (n - 1) < m := (Nat.log2_lt hpos).mpr (by omega)
+      omega
+
+/-- Minimality: for `n ≥ 2` the next smaller power of two is strictly below `n`,
+so `ceilLog2 n = ⌈log₂ n⌉` exactly. -/
+theorem two_pow_pred_ceilLog2_lt {n : Nat} (h : 2 ≤ n) : 2 ^ (ceilLog2 n - 1) < n := by
+  have hpos : 1 ≤ ceilLog2 n := by unfold ceilLog2; split <;> omega
+  refine Nat.lt_of_not_le (fun hc => ?_)
+  have := (ceilLog2_le_iff n (ceilLog2 n - 1)).mpr hc
+  omega
+
+theorem ceilLog2_mono {a b : Nat} (h : a ≤ b) : ceilLog2 a ≤ ceilLog2 b :=
+  (ceilLog2_le_iff _ _).mpr (Nat.le_trans h (le_two_pow_ceilLog2 b))
+
+/-- Protocol constants `(P, ρ, M_min, R_max)` (`SECURITY.md` §1.1). -/
 structure Params where
   P     : Nat
-  k     : Nat
+  rho   : Nat
   M_min : Nat
   R_max : Nat
   hP    : 1 ≤ P
-  hk    : 1 ≤ k
+  hrho  : 1 ≤ rho
   hMmin : 1 ≤ M_min
   hRmax : 1 ≤ R_max
-  hdMax : ceilLog2 (R_max * P + max M_min (R_max * P / k)) ≤ 64
+  hdMax : ceilLog2 (R_max * P + max M_min (R_max * P / rho)) ≤ 64
 
 /-- Recommended Balanced protocol constants (`SPEC.md` §1, `SECURITY.md` §1.1). -/
 def recommendedParams : Params where
   P     := 2
-  k     := 6
+  rho   := 6
   M_min := 2 ^ 18
   R_max := 2 ^ 24
   hP    := by omega
-  hk    := by omega
+  hrho  := by omega
   hMmin := by decide
   hRmax := by decide
   hdMax := by decide
@@ -105,7 +156,7 @@ structure TreeParams where
 
 def deriveTreeParams (cfg : Params) (r_fv r_lv : UInt64) : TreeParams :=
   let R := r_lv.toNat - r_fv.toNat + 1
-  let M_base := max cfg.M_min (R * cfg.P / cfg.k)
+  let M_base := max cfg.M_min (R * cfg.P / cfg.rho)
   let d := ceilLog2 (R * cfg.P + M_base)
   let M := 2 ^ d - R * cfg.P
   { R, M_base, d, M }
@@ -114,7 +165,7 @@ theorem deriveTreeParams_M_ge_M_base (cfg : Params) (r_fv r_lv : UInt64) :
     (deriveTreeParams cfg r_fv r_lv).M_base ≤ (deriveTreeParams cfg r_fv r_lv).M := by
   simp only [deriveTreeParams]
   have h := le_two_pow_ceilLog2 ((r_lv.toNat - r_fv.toNat + 1) * cfg.P +
-    max cfg.M_min ((r_lv.toNat - r_fv.toNat + 1) * cfg.P / cfg.k))
+    max cfg.M_min ((r_lv.toNat - r_fv.toNat + 1) * cfg.P / cfg.rho))
   omega
 
 theorem deriveTreeParams_M_pos (cfg : Params) (r_fv r_lv : UInt64) :
@@ -129,13 +180,25 @@ theorem deriveTreeParams_full_tree (cfg : Params) (r_fv r_lv : UInt64) :
       2 ^ (deriveTreeParams cfg r_fv r_lv).d := by
   simp only [deriveTreeParams]
   have h := le_two_pow_ceilLog2 ((r_lv.toNat - r_fv.toNat + 1) * cfg.P +
-    max cfg.M_min ((r_lv.toNat - r_fv.toNat + 1) * cfg.P / cfg.k))
+    max cfg.M_min ((r_lv.toNat - r_fv.toNat + 1) * cfg.P / cfg.rho))
+  omega
+
+/-- A key whose lifetime is within `R_max` has depth `d ≤ d_max ≤ 64`. -/
+theorem deriveTreeParams_d_le_64 (cfg : Params) (r_fv r_lv : UInt64)
+    (hR : r_lv.toNat - r_fv.toNat + 1 ≤ cfg.R_max) :
+    (deriveTreeParams cfg r_fv r_lv).d ≤ 64 := by
+  simp only [deriveTreeParams]
+  refine Nat.le_trans (ceilLog2_mono ?_) cfg.hdMax
+  have h1 : (r_lv.toNat - r_fv.toNat + 1) * cfg.P ≤ cfg.R_max * cfg.P :=
+    Nat.mul_le_mul_right _ hR
+  have h2 : (r_lv.toNat - r_fv.toNat + 1) * cfg.P / cfg.rho ≤ cfg.R_max * cfg.P / cfg.rho :=
+    Nat.div_le_div_right h1
   omega
 
 /-- Concrete parameter table sanity checks matching `SPEC.md` §5. -/
 theorem recommended_R_1 :
-    (deriveTreeParams recommendedParams 0 0).d = 19 ∧
-    (deriveTreeParams recommendedParams 0 0).M = 524286 := by decide
+    (deriveTreeParams recommendedParams 1 1).d = 19 ∧
+    (deriveTreeParams recommendedParams 1 1).M = 524286 := by decide
 
 theorem recommended_R_100k :
     (deriveTreeParams recommendedParams 0 99999).d = 19 ∧
@@ -160,6 +223,7 @@ structure PubKey where
 
 /-- Well-formedness predicate on `pk` (`SECURITY.md` §2.1). -/
 def PubKey.WellFormed (cfg : Params) (pk : PubKey) : Prop :=
+  1 ≤ pk.r_lv.toNat ∧
   pk.r_fv.toNat ≤ pk.r_lv.toNat ∧
   pk.r_lv.toNat - pk.r_fv.toNat + 1 ≤ cfg.R_max
 
@@ -215,62 +279,101 @@ theorem mapLeafIndex_lt_numLeaves (cfg : Params) (H : HashFn) (pk : PubKey)
   · have hmod := Nat.mod_lt (uint256 (H (msgHSpl pk.addr r p))) hMpos
     omega
 
+/-! ### Lossless integer encodings
+
+For a well-formed key, `d ≤ 64`, so the leaf index, every ancestor position,
+and every tree level fit their `enc64` / `enc8` fields without wrapping. The
+`UInt64.ofNat` / `UInt8.ofNat` conversions used below are therefore faithful. -/
+
+theorem mapLeafIndex_lt_two_pow_64 (cfg : Params) (H : HashFn) (pk : PubKey) {r p : UInt64}
+    (hwf : pk.WellFormed cfg)
+    (hvalid : pk.r_fv.toNat ≤ r.toNat ∧ r.toNat ≤ pk.r_lv.toNat) :
+    mapLeafIndex cfg H pk r p < 2 ^ 64 :=
+  Nat.lt_of_lt_of_le (mapLeafIndex_lt_numLeaves cfg H pk hvalid)
+    (Nat.pow_le_pow_right (by omega) (deriveTreeParams_d_le_64 cfg pk.r_fv pk.r_lv hwf.2.2))
+
+/-- The leaf index and all of its ancestors' positions encode losslessly. -/
+theorem nodePos_toUInt64_faithful (cfg : Params) (H : HashFn) (pk : PubKey) {r p : UInt64}
+    (hwf : pk.WellFormed cfg)
+    (hvalid : pk.r_fv.toNat ≤ r.toNat ∧ r.toNat ≤ pk.r_lv.toNat) (lvl : Nat) :
+    (UInt64.ofNat (mapLeafIndex cfg H pk r p / 2 ^ lvl)).toNat =
+      mapLeafIndex cfg H pk r p / 2 ^ lvl := by
+  have h := mapLeafIndex_lt_two_pow_64 cfg H pk (r := r) (p := p) hwf hvalid
+  have hle : mapLeafIndex cfg H pk r p / 2 ^ lvl ≤ mapLeafIndex cfg H pk r p := Nat.div_le_self _ _
+  rw [UInt64.toNat_ofNat']
+  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hle h)
+
+/-- Every tree level `1..d` encodes losslessly in one byte. -/
+theorem level_toUInt8_faithful (cfg : Params) (pk : PubKey) (hwf : pk.WellFormed cfg)
+    {lvl : Nat} (hlvl : lvl ≤ (deriveTreeParams cfg pk.r_fv pk.r_lv).d) :
+    (UInt8.ofNat lvl).toNat = lvl := by
+  have hd := deriveTreeParams_d_le_64 cfg pk.r_fv pk.r_lv hwf.2.2
+  rw [UInt8.toNat_ofNat']
+  omega
+
+/-- Every chain position `0..N` encodes losslessly in one byte. -/
+theorem chainPos_toUInt8_faithful {k : Nat} (hk : k ≤ chainLen) :
+    (UInt8.ofNat k).toNat = k := by
+  unfold chainLen at hk
+  rw [UInt8.toNat_ofNat']
+  omega
+
 /-! ### In-Slot Hash Chain and Fast-Recovery Commitment (`SECURITY.md` §2.2) -/
 
 /-- Single hash-chain step `c_k = H("HSch" || I || enc64(i) || enc8(k) || c_{k+1})`. -/
-def chainStep (H : HashFn) (I : Address) (i : UInt64) (k : Nat) (cNext : Digest) : Digest :=
-  H (msgHSch I i (UInt8.ofNat k) cNext)
+def chainStep (H : HashFn) (I : Address) (fv i : UInt64) (k : Nat) (cNext : Digest) : Digest :=
+  H (msgHSch I fv i (UInt8.ofNat k) cNext)
 
 /-- Iteratively hash `steps` times down the chain starting at index `curIdx`:
 `chainIter curIdx c steps` hashes indices `curIdx - 1, curIdx - 2, ..., curIdx - steps`. -/
-def chainIter (H : HashFn) (I : Address) (i : UInt64) : (curIdx : Nat) → Digest → (steps : Nat) → Digest
+def chainIter (H : HashFn) (I : Address) (fv i : UInt64) : (curIdx : Nat) → Digest → (steps : Nat) → Digest
   | _, c, 0 => c
   | curIdx, c, steps + 1 =>
-      chainIter H I i (curIdx - 1) (chainStep H I i (curIdx - 1) c) steps
+      chainIter H I fv i (curIdx - 1) (chainStep H I fv i (curIdx - 1) c) steps
 
-theorem chainIter_add (H : HashFn) (I : Address) (i : UInt64)
+theorem chainIter_add (H : HashFn) (I : Address) (fv i : UInt64)
     (curIdx : Nat) (c : Digest) (a b : Nat) :
-    chainIter H I i (curIdx - a) (chainIter H I i curIdx c a) b =
-      chainIter H I i curIdx c (a + b) := by
+    chainIter H I fv i (curIdx - a) (chainIter H I fv i curIdx c a) b =
+      chainIter H I fv i curIdx c (a + b) := by
   induction a generalizing curIdx c with
   | zero => simp [chainIter]
   | succ a ih =>
     have hsub : curIdx - (a + 1) = curIdx - 1 - a := by omega
     rw [Nat.succ_add, chainIter, chainIter, hsub]
-    exact ih (curIdx - 1) (chainStep H I i (curIdx - 1) c)
+    exact ih (curIdx - 1) (chainStep H I fv i (curIdx - 1) c)
 
 /-- Slot `i` chain top `c_{i, N} = H("HScp" || K || I || enc64(i))`. -/
-def chainTop (H : HashFn) (K : MasterKey) (I : Address) (i : UInt64) : Digest :=
-  H (msgHScp K I i)
+def chainTop (H : HashFn) (K : MasterKey) (I : Address) (fv i : UInt64) : Digest :=
+  H (msgHScp K I fv i)
 
 /-- Slot `i` ordered value `c_{i, k}` for `k ≤ N`. -/
-def chainVal (H : HashFn) (K : MasterKey) (I : Address) (i : UInt64) (k : Nat) : Digest :=
-  chainIter H I i chainLen (chainTop H K I i) (chainLen - k)
+def chainVal (H : HashFn) (K : MasterKey) (I : Address) (fv i : UInt64) (k : Nat) : Digest :=
+  chainIter H I fv i chainLen (chainTop H K I fv i) (chainLen - k)
 
 /-- Slot `i` chain commitment `c_{i, 0}`. -/
-def chainRoot (H : HashFn) (K : MasterKey) (I : Address) (i : UInt64) : Digest :=
-  chainVal H K I i 0
+def chainRoot (H : HashFn) (K : MasterKey) (I : Address) (fv i : UInt64) : Digest :=
+  chainVal H K I fv i 0
 
 /-- Slot `i` fast-recovery secret `fr_i[j] = H("HSfp" || K || I || enc64(i) || enc8(j))`. -/
-def frSecret (H : HashFn) (K : MasterKey) (I : Address) (i : UInt64) (j : FRStep) : Digest :=
-  H (msgHSfp K I i j.toUInt8)
+def frSecret (H : HashFn) (K : MasterKey) (I : Address) (fv i : UInt64) (j : FRStep) : Digest :=
+  H (msgHSfp K I fv i j.toUInt8)
 
 /-- Slot `i` fast-recovery leaf hash `fl_i[j]`. -/
-def frLeaf (H : HashFn) (K : MasterKey) (I : Address) (i : UInt64) (j : FRStep) : Digest :=
-  H (msgHSfl I i j.toUInt8 (frSecret H K I i j))
+def frLeaf (H : HashFn) (K : MasterKey) (I : Address) (fv i : UInt64) (j : FRStep) : Digest :=
+  H (msgHSfl I fv i j.toUInt8 (frSecret H K I fv i j))
 
 /-- Slot `i` fast-recovery internal node `f1_i`. -/
-def frInternal (H : HashFn) (K : MasterKey) (I : Address) (i : UInt64) : Digest :=
-  H (msgHSf1 I i (frLeaf H K I i .redo) (frLeaf H K I i .down))
+def frInternal (H : HashFn) (K : MasterKey) (I : Address) (fv i : UInt64) : Digest :=
+  H (msgHSf1 I i (frLeaf H K I fv i .redo) (frLeaf H K I fv i .down))
 
 /-- Slot `i` fast-recovery root `fr_root_i`. -/
-def frRoot (H : HashFn) (K : MasterKey) (I : Address) (i : UInt64) : Digest :=
-  H (msgHSf2 I i (frLeaf H K I i .late) (frInternal H K I i))
+def frRoot (H : HashFn) (K : MasterKey) (I : Address) (fv i : UInt64) : Digest :=
+  H (msgHSf2 I i (frLeaf H K I fv i .late) (frInternal H K I fv i))
 
 /-- Slot `i` Merkle leaf commitment `leaf_i`. -/
-def slotLeaf (H : HashFn) (K : MasterKey) (I : Address) (i : Nat) : Digest :=
+def slotLeaf (H : HashFn) (K : MasterKey) (I : Address) (fv : UInt64) (i : Nat) : Digest :=
   let i64 := UInt64.ofNat i
-  H (msgHSsl I i64 (chainRoot H K I i64) (frRoot H K I i64))
+  H (msgHSsl I i64 (chainRoot H K I fv i64) (frRoot H K I fv i64))
 
 /-! ### Outer Depth-`d` Binary Merkle Tree (`SECURITY.md` §2.2) -/
 
@@ -344,7 +447,7 @@ structure Proof where
 def keyGen (cfg : Params) (H : HashFn) (K : MasterKey) (I : Address)
     (r_fv r_lv : UInt64) : PubKey × MasterKey :=
   let tp := deriveTreeParams cfg r_fv r_lv
-  let root := merkleRoot H I (slotLeaf H K I) tp.d
+  let root := merkleRoot H I (slotLeaf H K I r_fv) tp.d
   ({ root, addr := I, r_fv, r_lv }, K)
 
 /-- `Eval(sk, pk, idx, Q) → (y, π)`. -/
@@ -355,18 +458,18 @@ def eval (cfg : Params) (H : HashFn) (K : MasterKey) (pk : PubKey)
   let i64 := UInt64.ofNat i
   let (val, sib) :=
     match τ with
-    | .ord k _ _ => (chainVal H K pk.addr i64 k, InSlotSib.ord (frRoot H K pk.addr i64))
-    | .fr .late  => (frSecret H K pk.addr i64 .late,
-                     InSlotSib.late (frInternal H K pk.addr i64) (chainRoot H K pk.addr i64))
-    | .fr .redo  => (frSecret H K pk.addr i64 .redo,
-                     InSlotSib.redo (frLeaf H K pk.addr i64 .down)
-                                    (frLeaf H K pk.addr i64 .late)
-                                    (chainRoot H K pk.addr i64))
-    | .fr .down  => (frSecret H K pk.addr i64 .down,
-                     InSlotSib.down (frLeaf H K pk.addr i64 .redo)
-                                    (frLeaf H K pk.addr i64 .late)
-                                    (chainRoot H K pk.addr i64))
-  let path := merklePath H pk.addr (slotLeaf H K pk.addr) tp.d i
+    | .ord k _ _ => (chainVal H K pk.addr pk.r_fv i64 k, InSlotSib.ord (frRoot H K pk.addr pk.r_fv i64))
+    | .fr .late  => (frSecret H K pk.addr pk.r_fv i64 .late,
+                     InSlotSib.late (frInternal H K pk.addr pk.r_fv i64) (chainRoot H K pk.addr pk.r_fv i64))
+    | .fr .redo  => (frSecret H K pk.addr pk.r_fv i64 .redo,
+                     InSlotSib.redo (frLeaf H K pk.addr pk.r_fv i64 .down)
+                                    (frLeaf H K pk.addr pk.r_fv i64 .late)
+                                    (chainRoot H K pk.addr pk.r_fv i64))
+    | .fr .down  => (frSecret H K pk.addr pk.r_fv i64 .down,
+                     InSlotSib.down (frLeaf H K pk.addr pk.r_fv i64 .redo)
+                                    (frLeaf H K pk.addr pk.r_fv i64 .late)
+                                    (chainRoot H K pk.addr pk.r_fv i64))
+  let path := merklePath H pk.addr (slotLeaf H K pk.addr pk.r_fv) tp.d i
   let y := H (msgHSso val pk.addr Q idx.r idx.p idx.s.toUInt8)
   (y, { val, sib, path })
 
@@ -380,45 +483,76 @@ def seedOut (H : HashFn) (val : Digest) (I : Address) (Q : Seed) (r : UInt64) : 
   H (msgHSsd val I Q r)
 
 /-- Recompute `leaf_i'` from `(val, sib_in)` if `sib_in` matches `τ` canonically. -/
-def recomputeLeaf (H : HashFn) (I : Address) (i : Nat) (τ : SlotPos)
+def recomputeLeaf (H : HashFn) (I : Address) (fv : UInt64) (i : Nat) (τ : SlotPos)
     (val : Digest) (sib : InSlotSib) : Option Digest :=
   let i64 := UInt64.ofNat i
   match τ, sib with
   | .ord k _ _, .ord frR =>
-      let c0 := chainIter H I i64 k val k
+      let c0 := chainIter H I fv i64 k val k
       some (H (msgHSsl I i64 c0 frR))
   | .fr .late, .late f1 c0 =>
-      let fl := H (msgHSfl I i64 FRStep.late.toUInt8 val)
+      let fl := H (msgHSfl I fv i64 FRStep.late.toUInt8 val)
       let f2 := H (msgHSf2 I i64 fl f1)
       some (H (msgHSsl I i64 c0 f2))
   | .fr .redo, .redo flDown flLate c0 =>
-      let fl := H (msgHSfl I i64 FRStep.redo.toUInt8 val)
+      let fl := H (msgHSfl I fv i64 FRStep.redo.toUInt8 val)
       let f1 := H (msgHSf1 I i64 fl flDown)
       let f2 := H (msgHSf2 I i64 flLate f1)
       some (H (msgHSsl I i64 c0 f2))
   | .fr .down, .down flRedo flLate c0 =>
-      let fl := H (msgHSfl I i64 FRStep.down.toUInt8 val)
+      let fl := H (msgHSfl I fv i64 FRStep.down.toUInt8 val)
       let f1 := H (msgHSf1 I i64 flRedo fl)
       let f2 := H (msgHSf2 I i64 flLate f1)
       some (H (msgHSsl I i64 c0 f2))
   | _, _ => none
 
-/-- `Verify(pk, idx, Q, y, π) → Bool` (`SECURITY.md` §2.2). -/
-def verify (cfg : Params) (H : HashFn) (pk : PubKey) (idx : Index)
-    (Q : Seed) (y : Digest) (π : Proof) : Bool :=
+/-- `VerifyOpening(pk, idx, π) → Bool`: the `Q`-independent part of `Verify`
+(`SECURITY.md` §2.2 steps 1–4). This is what `verifyProposer` runs on the
+slot-`(r, 0)` opening that replaces `SeedProof`. -/
+def verifyOpening (cfg : Params) (H : HashFn) (pk : PubKey) (idx : Index) (π : Proof) : Bool :=
   if _hwf : pk.WellFormed cfg then
     if _hval : idx.ValidFor pk then
       let tp := deriveTreeParams cfg pk.r_fv pk.r_lv
       if π.path.length == tp.d then
         let (i, τ) := mapSlot cfg H pk idx
-        match recomputeLeaf H pk.addr i τ π.val π.sib with
+        match recomputeLeaf H pk.addr pk.r_fv i τ π.val π.sib with
         | none => false
-        | some leaf' =>
-            let root' := recomputeRoot H pk.addr i leaf' π.path
-            decide (root' = pk.root) &&
-            decide (y = H (msgHSso π.val pk.addr Q idx.r idx.p idx.s.toUInt8))
+        | some leaf' => decide (recomputeRoot H pk.addr i leaf' π.path = pk.root)
       else false
     else false
   else false
+
+/-- `Verify(pk, idx, Q, y, π) → Bool` (`SECURITY.md` §2.2): the opening verifies
+and `y` is the `HSso` hash of the opened value. -/
+def verify (cfg : Params) (H : HashFn) (pk : PubKey) (idx : Index)
+    (Q : Seed) (y : Digest) (π : Proof) : Bool :=
+  verifyOpening cfg H pk idx π &&
+    decide (y = H (msgHSso π.val pk.addr Q idx.r idx.p idx.s.toUInt8))
+
+theorem verify_eq_true_iff {cfg : Params} {H : HashFn} {pk : PubKey} {idx : Index}
+    {Q : Seed} {y : Digest} {π : Proof} :
+    verify cfg H pk idx Q y π = true ↔
+      verifyOpening cfg H pk idx π = true ∧
+      y = H (msgHSso π.val pk.addr Q idx.r idx.p idx.s.toUInt8) := by
+  simp [verify]
+
+/-- `KeyGen` with the validity checks of `SECURITY.md` §2.2 step 1: returns
+`none` unless `1 ≤ r_lv`, `r_fv ≤ r_lv`, and `R ≤ R_max`. -/
+def keyGen? (cfg : Params) (H : HashFn) (K : MasterKey) (I : Address)
+    (r_fv r_lv : UInt64) : Option (PubKey × MasterKey) :=
+  let out := keyGen cfg H K I r_fv r_lv
+  if out.1.WellFormed cfg then some out else none
+
+theorem keyGen?_eq_some {cfg : Params} {H : HashFn} {K : MasterKey} {I : Address}
+    {r_fv r_lv : UInt64} {out : PubKey × MasterKey}
+    (h : keyGen? cfg H K I r_fv r_lv = some out) :
+    out = keyGen cfg H K I r_fv r_lv ∧ out.1.WellFormed cfg := by
+  unfold keyGen? at h
+  dsimp only at h
+  split at h
+  · rename_i hwf
+    cases h
+    exact ⟨rfl, hwf⟩
+  · cases h
 
 end HashSortition

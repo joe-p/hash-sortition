@@ -89,15 +89,15 @@ theorem recomputeLeaf_eval (cfg : Params) (H : HashFn) (K : MasterKey) (pk : Pub
     (idx : Index) (Q : Seed) :
     let (i, τ) := mapSlot cfg H pk idx
     let π := (eval cfg H K pk idx Q).2
-    recomputeLeaf H pk.addr i τ π.val π.sib = some (slotLeaf H K pk.addr i) := by
+    recomputeLeaf H pk.addr pk.r_fv i τ π.val π.sib = some (slotLeaf H K pk.addr pk.r_fv i) := by
   unfold eval mapSlot
   cases hstep : idx.s with
   | ord s =>
     simp only [stepToSlotPos, recomputeLeaf, slotLeaf, chainRoot, chainVal]
     congr 1
     congr 1
-    have hadd := chainIter_add H pk.addr (UInt64.ofNat (mapLeafIndex cfg H pk idx.r idx.p))
-      chainLen (chainTop H K pk.addr (UInt64.ofNat (mapLeafIndex cfg H pk idx.r idx.p)))
+    have hadd := chainIter_add H pk.addr pk.r_fv (UInt64.ofNat (mapLeafIndex cfg H pk idx.r idx.p))
+      chainLen (chainTop H K pk.addr pk.r_fv (UInt64.ofNat (mapLeafIndex cfg H pk idx.r idx.p)))
       (chainLen - (s.val + 1)) (s.val + 1)
     have hsub : chainLen - (chainLen - (s.val + 1)) = s.val + 1 := by
       unfold chainLen; omega
@@ -124,7 +124,7 @@ theorem proposition1_completeness
   have hsk : (keyGen cfg H K I r_fv r_lv).2 = K := rfl
   rw [hsk]
   generalize hpk : (keyGen cfg H K I r_fv r_lv).1 = pk at hwf hval ⊢
-  unfold verify
+  unfold verify verifyOpening
   simp only [hwf, hval, ↓reduceDIte]
   have hlen : (eval cfg H K pk idx Q).2.path.length = (deriveTreeParams cfg pk.r_fv pk.r_lv).d := by
     simp [eval, merklePath_length]
@@ -137,20 +137,20 @@ theorem proposition1_completeness
   have hlt : mapLeafIndex cfg H pk idx.r idx.p < 2 ^ (deriveTreeParams cfg pk.r_fv pk.r_lv).d :=
     mapLeafIndex_lt_numLeaves cfg H pk hval
   have hroot : recomputeRoot H pk.addr (mapLeafIndex cfg H pk idx.r idx.p)
-      (slotLeaf H K pk.addr (mapLeafIndex cfg H pk idx.r idx.p))
+      (slotLeaf H K pk.addr pk.r_fv (mapLeafIndex cfg H pk idx.r idx.p))
       (eval cfg H K pk idx Q).2.path = pk.root := by
     have hpath : (eval cfg H K pk idx Q).2.path =
-        merklePath H pk.addr (slotLeaf H K pk.addr) (deriveTreeParams cfg pk.r_fv pk.r_lv).d
+        merklePath H pk.addr (slotLeaf H K pk.addr pk.r_fv) (deriveTreeParams cfg pk.r_fv pk.r_lv).d
           (mapLeafIndex cfg H pk idx.r idx.p) := by
       unfold eval mapSlot
       cases idx.s with
       | ord s => rfl
       | fr j => cases j <;> rfl
     rw [hpath, recomputeRoot, merklePath]
-    have hrec := recomputeRootAux_merklePathAux H pk.addr (slotLeaf H K pk.addr)
+    have hrec := recomputeRootAux_merklePathAux H pk.addr (slotLeaf H K pk.addr pk.r_fv)
       0 (mapLeafIndex cfg H pk idx.r idx.p) (deriveTreeParams cfg pk.r_fv pk.r_lv).d
-    have hbase : merkleNode H pk.addr (slotLeaf H K pk.addr) 0 (mapLeafIndex cfg H pk idx.r idx.p) =
-        slotLeaf H K pk.addr (mapLeafIndex cfg H pk idx.r idx.p) := rfl
+    have hbase : merkleNode H pk.addr (slotLeaf H K pk.addr pk.r_fv) 0 (mapLeafIndex cfg H pk idx.r idx.p) =
+        slotLeaf H K pk.addr pk.r_fv (mapLeafIndex cfg H pk idx.r idx.p) := rfl
     rw [hbase] at hrec
     rw [hrec, Nat.zero_add, Nat.div_eq_of_lt hlt, ← hpk]
     rfl
@@ -161,5 +161,18 @@ theorem proposition1_completeness
     | ord s => rfl
     | fr j => cases j <;> rfl
   simp [mapSlot, hroot, hy]
+
+/-- Completeness for the checked key generator: whenever `keyGen?` returns a
+key, every valid index verifies. -/
+theorem proposition1_completeness_checked
+    (cfg : Params) (H : HashFn) (K : MasterKey) (I : Address)
+    (r_fv r_lv : UInt64) (idx : Index) (Q : Seed) (out : PubKey × MasterKey)
+    (hgen : keyGen? cfg H K I r_fv r_lv = some out)
+    (hval : idx.ValidFor out.1) :
+    verify cfg H out.1 idx Q (eval cfg H out.2 out.1 idx Q).1
+      (eval cfg H out.2 out.1 idx Q).2 = true := by
+  have ⟨hout, hwf⟩ := keyGen?_eq_some hgen
+  subst hout
+  exact proposition1_completeness cfg H K I r_fv r_lv idx Q hwf hval
 
 end HashSortition

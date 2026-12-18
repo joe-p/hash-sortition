@@ -4,8 +4,9 @@
 Defines the 32-byte primitives (`Digest`, `Address`, `Seed`, `MasterKey`),
 big-endian integer encodings (`enc64`, `enc8`), all 12 `HS*` domain tags,
 exact byte-length theorems (including the 111-byte single-block SHA-512/256
-bound), prefix-freeness against every Algorand `HashID`, and injectivity of
-every hash input format.
+bound), prefix-freeness against every `HashID` in the pinned `go-algorand`,
+full-tuple injectivity of all 12 hash input formats, and disjointness of the
+12 domains (`HashInput.encode_injective`).
 -/
 
 namespace HashSortition
@@ -112,23 +113,27 @@ def tagHSso : Bytes := asciiBytes "HSso"
 def tagHStb : Bytes := asciiBytes "HStb"
 def tagHSsd : Bytes := asciiBytes "HSsd"
 
-def allHSTags : List String :=
-  [ "HScp", "HSfp", "HSch", "HSfl", "HSf1", "HSf2",
-    "HSsl", "HSnd", "HSpl", "HSso", "HStb", "HSsd" ]
+/-- The 12 `HS*` tags, listed as the very constants the message constructors
+below use, so the registry theorems cannot drift from the constructors. -/
+def allHSTags : List Bytes :=
+  [ tagHScp, tagHSfp, tagHSch, tagHSfl, tagHSf1, tagHSf2,
+    tagHSsl, tagHSnd, tagHSpl, tagHSso, tagHStb, tagHSsd ]
 
-/-- All existing Algorand `HashID` prefixes from
-`algorand-specs/src/crypto/crypto-domain-separators.md`. -/
+/-- Every `HashID` constant in the pinned `go-algorand/protocol/hash.go`
+(a superset of `algorand-specs/src/crypto/crypto-domain-separators.md`).
+`formal/scripts/check-hashids.sh` (run by `mise run verify`) fails if this list
+and `hash.go` differ. -/
 def existingAlgorandHashIDs : List String :=
-  [ "OT1", "OT2", "MA", "MB", "KP", "spc", "spp", "sps",
-    "BH", "BR", "GE", "MsigProgram", "PQA", "PQProgram", "spm",
-    "STIB", "TG", "TL", "TX", "SpecialAddr",
-    "AS", "CR", "SD", "PL", "PS", "VO",
-    "arc", "MX", "NPR", "PQK", "TE", "Program", "ProgData",
-    "aB", "aD", "aO", "aP", "aS" ]
+  [ "AS", "B256", "BH", "BR", "CR", "GE", "KP", "MA", "MB", "MX",
+    "MsigProgram", "NIC", "NIR", "NIV", "NPR", "OA", "ORP", "OT1", "OT2",
+    "PF", "PK", "PL", "PQA", "PQK", "PQProgram", "PS", "ProgData", "Program",
+    "SD", "STIB", "SpecialAddr", "TE", "TG", "TL", "TX", "VO",
+    "aB", "aD", "aO", "aP", "aS", "appID", "arc",
+    "spc", "spm", "spp", "sps", "spv" ]
 
-/-- All 12 `HS*` tags are 4 ASCII bytes long. -/
+/-- All 12 `HS*` tags are 4 bytes long. -/
 theorem allHSTags_length_4 :
-    allHSTags.all (fun s => (asciiBytes s).length == 4) = true := by
+    allHSTags.all (fun t => t.length == 4) = true := by
   decide
 
 /-- All 12 `HS*` tags are pairwise distinct (hence mutually prefix-free). -/
@@ -140,23 +145,28 @@ Algorand `HashID` is a prefix of any `HS*` tag. -/
 theorem allHSTags_prefix_free_with_algorand :
     allHSTags.all (fun hs =>
       existingAlgorandHashIDs.all (fun ex =>
-        !((asciiBytes hs).isPrefixOf (asciiBytes ex)) &&
-        !((asciiBytes ex).isPrefixOf (asciiBytes hs)))) = true := by
+        !(hs.isPrefixOf (asciiBytes ex)) &&
+        !((asciiBytes ex).isPrefixOf hs))) = true := by
   decide
 
-/-! ### Fixed-Length Hash Message Constructors (`SECURITY.md` §1.2) -/
+/-! ### Fixed-Length Hash Message Constructors (`SECURITY.md` §1.2)
 
-def msgHScp (K : MasterKey) (I : Address) (i : UInt64) : Bytes :=
-  tagHScp ++ K.1 ++ I.1 ++ enc64 i
+The four secret-bearing keygen domains (`HScp`, `HSfp`, `HSch`, `HSfl`) carry
+the key's first valid round `fv = r_fv` next to the account address, so two
+registrations of one account with different validity starts never share a
+tweak. -/
 
-def msgHSfp (K : MasterKey) (I : Address) (i : UInt64) (j : UInt8) : Bytes :=
-  tagHSfp ++ K.1 ++ I.1 ++ enc64 i ++ enc8 j
+def msgHScp (K : MasterKey) (I : Address) (fv i : UInt64) : Bytes :=
+  tagHScp ++ K.1 ++ I.1 ++ enc64 fv ++ enc64 i
 
-def msgHSch (I : Address) (i : UInt64) (k : UInt8) (cNext : Digest) : Bytes :=
-  tagHSch ++ I.1 ++ enc64 i ++ enc8 k ++ cNext.1
+def msgHSfp (K : MasterKey) (I : Address) (fv i : UInt64) (j : UInt8) : Bytes :=
+  tagHSfp ++ K.1 ++ I.1 ++ enc64 fv ++ enc64 i ++ enc8 j
 
-def msgHSfl (I : Address) (i : UInt64) (j : UInt8) (fr : Digest) : Bytes :=
-  tagHSfl ++ I.1 ++ enc64 i ++ enc8 j ++ fr.1
+def msgHSch (I : Address) (fv i : UInt64) (k : UInt8) (cNext : Digest) : Bytes :=
+  tagHSch ++ I.1 ++ enc64 fv ++ enc64 i ++ enc8 k ++ cNext.1
+
+def msgHSfl (I : Address) (fv i : UInt64) (j : UInt8) (fr : Digest) : Bytes :=
+  tagHSfl ++ I.1 ++ enc64 fv ++ enc64 i ++ enc8 j ++ fr.1
 
 def msgHSf1 (I : Address) (i : UInt64) (flRedo flDown : Digest) : Bytes :=
   tagHSf1 ++ I.1 ++ enc64 i ++ flRedo.1 ++ flDown.1
@@ -184,20 +194,20 @@ def msgHSsd (c1 : Digest) (I : Address) (Q : Seed) (r : UInt64) : Bytes :=
 
 /-! ### Exact Byte-Length Theorems (matching `SECURITY.md` §1.2 table) -/
 
-theorem msgHScp_length (K : MasterKey) (I : Address) (i : UInt64) :
-    (msgHScp K I i).length = 76 := by
+theorem msgHScp_length (K : MasterKey) (I : Address) (fv i : UInt64) :
+    (msgHScp K I fv i).length = 84 := by
   simp [msgHScp, tagHScp, asciiBytes, K.2, I.2]
 
-theorem msgHSfp_length (K : MasterKey) (I : Address) (i : UInt64) (j : UInt8) :
-    (msgHSfp K I i j).length = 77 := by
+theorem msgHSfp_length (K : MasterKey) (I : Address) (fv i : UInt64) (j : UInt8) :
+    (msgHSfp K I fv i j).length = 85 := by
   simp [msgHSfp, tagHSfp, asciiBytes, K.2, I.2]
 
-theorem msgHSch_length (I : Address) (i : UInt64) (k : UInt8) (cNext : Digest) :
-    (msgHSch I i k cNext).length = 77 := by
+theorem msgHSch_length (I : Address) (fv i : UInt64) (k : UInt8) (cNext : Digest) :
+    (msgHSch I fv i k cNext).length = 85 := by
   simp [msgHSch, tagHSch, asciiBytes, I.2, cNext.2]
 
-theorem msgHSfl_length (I : Address) (i : UInt64) (j : UInt8) (fr : Digest) :
-    (msgHSfl I i j fr).length = 77 := by
+theorem msgHSfl_length (I : Address) (fv i : UInt64) (j : UInt8) (fr : Digest) :
+    (msgHSfl I fv i j fr).length = 85 := by
   simp [msgHSfl, tagHSfl, asciiBytes, I.2, fr.2]
 
 theorem msgHSf1_length (I : Address) (i : UInt64) (flRedo flDown : Digest) :
@@ -235,11 +245,11 @@ theorem msgHSsd_length (c1 : Digest) (I : Address) (Q : Seed) (r : UInt64) :
 /-- Every keygen, chain, and Merkle-tree hash fits inside a single 128-byte
 SHA-512/256 compression block (`≤ 111` bytes). -/
 theorem keygen_hashes_single_block
-    (K : MasterKey) (I : Address) (i pos : UInt64) (k j lvl : UInt8) (a b : Digest) :
-    (msgHScp K I i).length ≤ sha512_256SingleBlockMax ∧
-    (msgHSfp K I i j).length ≤ sha512_256SingleBlockMax ∧
-    (msgHSch I i k a).length ≤ sha512_256SingleBlockMax ∧
-    (msgHSfl I i j a).length ≤ sha512_256SingleBlockMax ∧
+    (K : MasterKey) (I : Address) (fv i pos : UInt64) (k j lvl : UInt8) (a b : Digest) :
+    (msgHScp K I fv i).length ≤ sha512_256SingleBlockMax ∧
+    (msgHSfp K I fv i j).length ≤ sha512_256SingleBlockMax ∧
+    (msgHSch I fv i k a).length ≤ sha512_256SingleBlockMax ∧
+    (msgHSfl I fv i j a).length ≤ sha512_256SingleBlockMax ∧
     (msgHSf1 I i a b).length ≤ sha512_256SingleBlockMax ∧
     (msgHSf2 I i a b).length ≤ sha512_256SingleBlockMax ∧
     (msgHSsl I i a b).length ≤ sha512_256SingleBlockMax ∧
@@ -249,80 +259,271 @@ theorem keygen_hashes_single_block
     sha512_256SingleBlockMax]
   omega
 
-/-! ### Injectivity of Fixed-Length Message Constructors -/
+/-! ### Full Injectivity of Every Message Constructor
 
-private theorem append_right_inj_of_len {a₁ a₂ b₁ b₂ : Bytes}
-    (hlen : a₁.length = a₂.length) (h : a₁ ++ b₁ = a₂ ++ b₂) :
-    a₁ = a₂ ∧ b₁ = b₂ :=
-  List.append_inj h hlen
+Each constructor is injective in its whole argument tuple: the encoded bytes
+determine every field. Fields are peeled from the right, using that each has a
+fixed length. -/
 
-theorem msgHSch_inj {I : Address} {i : UInt64} {k : UInt8} {c₁ c₂ : Digest}
-    (h : msgHSch I i k c₁ = msgHSch I i k c₂) : c₁ = c₂ := by
+private theorem d32 {a b : BytesN 32} : a.1.length = b.1.length := by rw [a.2, b.2]
+
+theorem msgHScp_injective {K K' : MasterKey} {I I' : Address} {fv fv' i i' : UInt64}
+    (h : msgHScp K I fv i = msgHScp K' I' fv' i') :
+    K = K' ∧ I = I' ∧ fv = fv' ∧ i = i' := by
+  unfold msgHScp at h
+  have ⟨h, hi⟩ := List.append_inj' h (by simp)
+  have ⟨h, hfv⟩ := List.append_inj' h (by simp)
+  have ⟨h, hI⟩ := List.append_inj' h d32
+  have hK := List.append_cancel_left h
+  exact ⟨Subtype.ext hK, Subtype.ext hI, enc64_inj hfv, enc64_inj hi⟩
+
+theorem msgHSfp_injective {K K' : MasterKey} {I I' : Address} {fv fv' i i' : UInt64}
+    {j j' : UInt8} (h : msgHSfp K I fv i j = msgHSfp K' I' fv' i' j') :
+    K = K' ∧ I = I' ∧ fv = fv' ∧ i = i' ∧ j = j' := by
+  unfold msgHSfp at h
+  have ⟨h, hj⟩ := List.append_inj' h (by simp)
+  have ⟨h, hi⟩ := List.append_inj' h (by simp)
+  have ⟨h, hfv⟩ := List.append_inj' h (by simp)
+  have ⟨h, hI⟩ := List.append_inj' h d32
+  have hK := List.append_cancel_left h
+  exact ⟨Subtype.ext hK, Subtype.ext hI, enc64_inj hfv, enc64_inj hi, enc8_inj hj⟩
+
+theorem msgHSch_injective {I I' : Address} {fv fv' i i' : UInt64} {k k' : UInt8}
+    {c c' : Digest} (h : msgHSch I fv i k c = msgHSch I' fv' i' k' c') :
+    I = I' ∧ fv = fv' ∧ i = i' ∧ k = k' ∧ c = c' := by
   unfold msgHSch at h
-  simp only [List.append_assoc] at h
-  have h1 := List.append_cancel_left h
-  have h2 := List.append_cancel_left h1
-  have h3 := List.append_cancel_left h2
-  have h4 := List.append_cancel_left h3
-  exact Subtype.ext h4
+  have ⟨h, hc⟩ := List.append_inj' h d32
+  have ⟨h, hk⟩ := List.append_inj' h (by simp)
+  have ⟨h, hi⟩ := List.append_inj' h (by simp)
+  have ⟨h, hfv⟩ := List.append_inj' h (by simp)
+  have hI := List.append_cancel_left h
+  exact ⟨Subtype.ext hI, enc64_inj hfv, enc64_inj hi, enc8_inj hk, Subtype.ext hc⟩
 
-theorem msgHSfl_inj {I : Address} {i : UInt64} {j : UInt8} {fr₁ fr₂ : Digest}
-    (h : msgHSfl I i j fr₁ = msgHSfl I i j fr₂) : fr₁ = fr₂ := by
+theorem msgHSfl_injective {I I' : Address} {fv fv' i i' : UInt64} {j j' : UInt8}
+    {fr fr' : Digest} (h : msgHSfl I fv i j fr = msgHSfl I' fv' i' j' fr') :
+    I = I' ∧ fv = fv' ∧ i = i' ∧ j = j' ∧ fr = fr' := by
   unfold msgHSfl at h
-  simp only [List.append_assoc] at h
-  have h1 := List.append_cancel_left h
-  have h2 := List.append_cancel_left h1
-  have h3 := List.append_cancel_left h2
-  have h4 := List.append_cancel_left h3
-  exact Subtype.ext h4
+  have ⟨h, hc⟩ := List.append_inj' h d32
+  have ⟨h, hj⟩ := List.append_inj' h (by simp)
+  have ⟨h, hi⟩ := List.append_inj' h (by simp)
+  have ⟨h, hfv⟩ := List.append_inj' h (by simp)
+  have hI := List.append_cancel_left h
+  exact ⟨Subtype.ext hI, enc64_inj hfv, enc64_inj hi, enc8_inj hj, Subtype.ext hc⟩
+
+private theorem two_digest_injective {tag : Bytes} {I I' : Address} {i i' : UInt64}
+    {a a' b b' : Digest}
+    (h : tag ++ I.1 ++ enc64 i ++ a.1 ++ b.1 = tag ++ I'.1 ++ enc64 i' ++ a'.1 ++ b'.1) :
+    I = I' ∧ i = i' ∧ a = a' ∧ b = b' := by
+  have ⟨h, hb⟩ := List.append_inj' h d32
+  have ⟨h, ha⟩ := List.append_inj' h d32
+  have ⟨h, hi⟩ := List.append_inj' h (by simp)
+  have hI := List.append_cancel_left h
+  exact ⟨Subtype.ext hI, enc64_inj hi, Subtype.ext ha, Subtype.ext hb⟩
+
+theorem msgHSf1_injective {I I' : Address} {i i' : UInt64} {a a' b b' : Digest}
+    (h : msgHSf1 I i a b = msgHSf1 I' i' a' b') : I = I' ∧ i = i' ∧ a = a' ∧ b = b' :=
+  two_digest_injective h
+
+theorem msgHSf2_injective {I I' : Address} {i i' : UInt64} {a a' b b' : Digest}
+    (h : msgHSf2 I i a b = msgHSf2 I' i' a' b') : I = I' ∧ i = i' ∧ a = a' ∧ b = b' :=
+  two_digest_injective h
+
+theorem msgHSsl_injective {I I' : Address} {i i' : UInt64} {a a' b b' : Digest}
+    (h : msgHSsl I i a b = msgHSsl I' i' a' b') : I = I' ∧ i = i' ∧ a = a' ∧ b = b' :=
+  two_digest_injective h
+
+theorem msgHSnd_injective {I I' : Address} {lvl lvl' : UInt8} {pos pos' : UInt64}
+    {l l' r r' : Digest} (h : msgHSnd I lvl pos l r = msgHSnd I' lvl' pos' l' r') :
+    I = I' ∧ lvl = lvl' ∧ pos = pos' ∧ l = l' ∧ r = r' := by
+  unfold msgHSnd at h
+  have ⟨h, hr⟩ := List.append_inj' h d32
+  have ⟨h, hl⟩ := List.append_inj' h d32
+  have ⟨h, hpos⟩ := List.append_inj' h (by simp)
+  have ⟨h, hlvl⟩ := List.append_inj' h (by simp)
+  have hI := List.append_cancel_left h
+  exact ⟨Subtype.ext hI, enc8_inj hlvl, enc64_inj hpos, Subtype.ext hl, Subtype.ext hr⟩
+
+theorem msgHSpl_injective {I I' : Address} {r r' p p' : UInt64}
+    (h : msgHSpl I r p = msgHSpl I' r' p') : I = I' ∧ r = r' ∧ p = p' := by
+  unfold msgHSpl at h
+  have ⟨h, hp⟩ := List.append_inj' h (by simp)
+  have ⟨h, hr⟩ := List.append_inj' h (by simp)
+  have hI := List.append_cancel_left h
+  exact ⟨Subtype.ext hI, enc64_inj hr, enc64_inj hp⟩
+
+theorem msgHSso_injective {v v' : Digest} {I I' : Address} {Q Q' : Seed}
+    {r r' p p' : UInt64} {s s' : UInt8}
+    (h : msgHSso v I Q r p s = msgHSso v' I' Q' r' p' s') :
+    v = v' ∧ I = I' ∧ Q = Q' ∧ r = r' ∧ p = p' ∧ s = s' := by
+  unfold msgHSso at h
+  have ⟨h, hs⟩ := List.append_inj' h (by simp)
+  have ⟨h, hp⟩ := List.append_inj' h (by simp)
+  have ⟨h, hr⟩ := List.append_inj' h (by simp)
+  have ⟨h, hQ⟩ := List.append_inj' h d32
+  have ⟨h, hI⟩ := List.append_inj' h d32
+  have hv := List.append_cancel_left h
+  exact ⟨Subtype.ext hv, Subtype.ext hI, Subtype.ext hQ, enc64_inj hr, enc64_inj hp,
+    enc8_inj hs⟩
+
+theorem msgHStb_injective {v v' : Digest} {I I' : Address} {Q Q' : Seed}
+    {r r' p p' : UInt64} {s s' : UInt8} {it it' : UInt64}
+    (h : msgHStb v I Q r p s it = msgHStb v' I' Q' r' p' s' it') :
+    v = v' ∧ I = I' ∧ Q = Q' ∧ r = r' ∧ p = p' ∧ s = s' ∧ it = it' := by
+  unfold msgHStb at h
+  have ⟨h, hit⟩ := List.append_inj' h (by simp)
+  have ⟨h, hs⟩ := List.append_inj' h (by simp)
+  have ⟨h, hp⟩ := List.append_inj' h (by simp)
+  have ⟨h, hr⟩ := List.append_inj' h (by simp)
+  have ⟨h, hQ⟩ := List.append_inj' h d32
+  have ⟨h, hI⟩ := List.append_inj' h d32
+  have hv := List.append_cancel_left h
+  exact ⟨Subtype.ext hv, Subtype.ext hI, Subtype.ext hQ, enc64_inj hr, enc64_inj hp,
+    enc8_inj hs, enc64_inj hit⟩
+
+theorem msgHSsd_injective {c c' : Digest} {I I' : Address} {Q Q' : Seed} {r r' : UInt64}
+    (h : msgHSsd c I Q r = msgHSsd c' I' Q' r') : c = c' ∧ I = I' ∧ Q = Q' ∧ r = r' := by
+  unfold msgHSsd at h
+  have ⟨h, hr⟩ := List.append_inj' h (by simp)
+  have ⟨h, hQ⟩ := List.append_inj' h d32
+  have ⟨h, hI⟩ := List.append_inj' h d32
+  have hc := List.append_cancel_left h
+  exact ⟨Subtype.ext hc, Subtype.ext hI, Subtype.ext hQ, enc64_inj hr⟩
+
+/-! Payload-only corollaries used by the collision extractors. -/
+
+theorem msgHSch_inj {I : Address} {fv i : UInt64} {k : UInt8} {c₁ c₂ : Digest}
+    (h : msgHSch I fv i k c₁ = msgHSch I fv i k c₂) : c₁ = c₂ :=
+  (msgHSch_injective h).2.2.2.2
+
+theorem msgHSfl_inj {I : Address} {fv i : UInt64} {j : UInt8} {fr₁ fr₂ : Digest}
+    (h : msgHSfl I fv i j fr₁ = msgHSfl I fv i j fr₂) : fr₁ = fr₂ :=
+  (msgHSfl_injective h).2.2.2.2
 
 theorem msgHSf1_inj {I : Address} {i : UInt64} {r₁ r₂ d₁ d₂ : Digest}
-    (h : msgHSf1 I i r₁ d₁ = msgHSf1 I i r₂ d₂) : r₁ = r₂ ∧ d₁ = d₂ := by
-  unfold msgHSf1 at h
-  simp only [List.append_assoc] at h
-  have h1 := List.append_cancel_left h
-  have h2 := List.append_cancel_left h1
-  have h3 := List.append_cancel_left h2
-  have ⟨hr, hd⟩ := append_right_inj_of_len (by rw [r₁.2, r₂.2]) h3
-  exact ⟨Subtype.ext hr, Subtype.ext hd⟩
+    (h : msgHSf1 I i r₁ d₁ = msgHSf1 I i r₂ d₂) : r₁ = r₂ ∧ d₁ = d₂ :=
+  (msgHSf1_injective h).2.2
 
 theorem msgHSf2_inj {I : Address} {i : UInt64} {l₁ l₂ f₁ f₂ : Digest}
-    (h : msgHSf2 I i l₁ f₁ = msgHSf2 I i l₂ f₂) : l₁ = l₂ ∧ f₁ = f₂ := by
-  unfold msgHSf2 at h
-  simp only [List.append_assoc] at h
-  have h1 := List.append_cancel_left h
-  have h2 := List.append_cancel_left h1
-  have h3 := List.append_cancel_left h2
-  have ⟨hl, hf⟩ := append_right_inj_of_len (by rw [l₁.2, l₂.2]) h3
-  exact ⟨Subtype.ext hl, Subtype.ext hf⟩
+    (h : msgHSf2 I i l₁ f₁ = msgHSf2 I i l₂ f₂) : l₁ = l₂ ∧ f₁ = f₂ :=
+  (msgHSf2_injective h).2.2
 
 theorem msgHSsl_inj {I : Address} {i : UInt64} {c₁ c₂ f₁ f₂ : Digest}
-    (h : msgHSsl I i c₁ f₁ = msgHSsl I i c₂ f₂) : c₁ = c₂ ∧ f₁ = f₂ := by
-  unfold msgHSsl at h
-  simp only [List.append_assoc] at h
-  have h1 := List.append_cancel_left h
-  have h2 := List.append_cancel_left h1
-  have h3 := List.append_cancel_left h2
-  have ⟨hc, hf⟩ := append_right_inj_of_len (by rw [c₁.2, c₂.2]) h3
-  exact ⟨Subtype.ext hc, Subtype.ext hf⟩
+    (h : msgHSsl I i c₁ f₁ = msgHSsl I i c₂ f₂) : c₁ = c₂ ∧ f₁ = f₂ :=
+  (msgHSsl_injective h).2.2
 
 theorem msgHSnd_inj {I : Address} {lvl : UInt8} {pos : UInt64} {l₁ l₂ r₁ r₂ : Digest}
-    (h : msgHSnd I lvl pos l₁ r₁ = msgHSnd I lvl pos l₂ r₂) : l₁ = l₂ ∧ r₁ = r₂ := by
-  unfold msgHSnd at h
-  simp only [List.append_assoc] at h
-  have h1 := List.append_cancel_left h
-  have h2 := List.append_cancel_left h1
-  have h3 := List.append_cancel_left h2
-  have h4 := List.append_cancel_left h3
-  have ⟨hl, hr⟩ := append_right_inj_of_len (by rw [l₁.2, l₂.2]) h4
-  exact ⟨Subtype.ext hl, Subtype.ext hr⟩
+    (h : msgHSnd I lvl pos l₁ r₁ = msgHSnd I lvl pos l₂ r₂) : l₁ = l₂ ∧ r₁ = r₂ :=
+  (msgHSnd_injective h).2.2.2
 
-theorem msgHSso_inj {v₁ v₂ : Digest} {I : Address} {Q : Seed} {r p : UInt64} {s : UInt8}
-    (h : msgHSso v₁ I Q r p s = msgHSso v₂ I Q r p s) : v₁ = v₂ := by
-  unfold msgHSso at h
-  simp only [List.append_assoc] at h
-  have h1 := List.append_cancel_left h
-  have ⟨hv, _⟩ := append_right_inj_of_len (by rw [v₁.2, v₂.2]) h1
-  exact Subtype.ext hv
+/-! ### One Injective Encoding for All 12 Domains
+
+`HashInput` is the disjoint union of the 12 argument tuples and `encode` maps
+each to its hash input. `HashInput.encode_injective` therefore states both
+facts the ROM/QROM arguments use: a hash input determines its domain (inputs
+from different domains never coincide) and, within a domain, every field. -/
+
+inductive HashInput where
+  | cp (K : MasterKey) (I : Address) (fv i : UInt64)
+  | fp (K : MasterKey) (I : Address) (fv i : UInt64) (j : UInt8)
+  | ch (I : Address) (fv i : UInt64) (k : UInt8) (c : Digest)
+  | fl (I : Address) (fv i : UInt64) (j : UInt8) (fr : Digest)
+  | f1 (I : Address) (i : UInt64) (a b : Digest)
+  | f2 (I : Address) (i : UInt64) (a b : Digest)
+  | sl (I : Address) (i : UInt64) (a b : Digest)
+  | nd (I : Address) (lvl : UInt8) (pos : UInt64) (l r : Digest)
+  | pl (I : Address) (r p : UInt64)
+  | so (val : Digest) (I : Address) (Q : Seed) (r p : UInt64) (s : UInt8)
+  | tb (val : Digest) (I : Address) (Q : Seed) (r p : UInt64) (s : UInt8) (iter : UInt64)
+  | sd (c1 : Digest) (I : Address) (Q : Seed) (r : UInt64)
+
+def HashInput.tag : HashInput → Bytes
+  | .cp .. => tagHScp | .fp .. => tagHSfp | .ch .. => tagHSch | .fl .. => tagHSfl
+  | .f1 .. => tagHSf1 | .f2 .. => tagHSf2 | .sl .. => tagHSsl | .nd .. => tagHSnd
+  | .pl .. => tagHSpl | .so .. => tagHSso | .tb .. => tagHStb | .sd .. => tagHSsd
+
+def HashInput.encode : HashInput → Bytes
+  | .cp K I fv i => msgHScp K I fv i
+  | .fp K I fv i j => msgHSfp K I fv i j
+  | .ch I fv i k c => msgHSch I fv i k c
+  | .fl I fv i j fr => msgHSfl I fv i j fr
+  | .f1 I i a b => msgHSf1 I i a b
+  | .f2 I i a b => msgHSf2 I i a b
+  | .sl I i a b => msgHSsl I i a b
+  | .nd I lvl pos l r => msgHSnd I lvl pos l r
+  | .pl I r p => msgHSpl I r p
+  | .so v I Q r p s => msgHSso v I Q r p s
+  | .tb v I Q r p s it => msgHStb v I Q r p s it
+  | .sd c I Q r => msgHSsd c I Q r
+
+/-- The first four bytes of every hash input are its domain tag. -/
+theorem HashInput.take_encode (x : HashInput) : x.encode.take 4 = x.tag := by
+  cases x <;>
+    simp only [HashInput.encode, HashInput.tag, msgHScp, msgHSfp, msgHSch, msgHSfl,
+      msgHSf1, msgHSf2, msgHSsl, msgHSnd, msgHSpl, msgHSso, msgHStb, msgHSsd,
+      List.append_assoc] <;>
+    exact List.take_left' rfl
+
+/-- Inputs from different domains never coincide. -/
+theorem HashInput.encode_ne_of_tag_ne {a b : HashInput} (h : a.tag ≠ b.tag) :
+    a.encode ≠ b.encode := by
+  intro he
+  apply h
+  rw [← HashInput.take_encode a, ← HashInput.take_encode b, he]
+
+/-- Position of each domain in `allHSTags`. -/
+def HashInput.code : HashInput → Nat
+  | .cp .. => 0 | .fp .. => 1 | .ch .. => 2 | .fl .. => 3
+  | .f1 .. => 4 | .f2 .. => 5 | .sl .. => 6 | .nd .. => 7
+  | .pl .. => 8 | .so .. => 9 | .tb .. => 10 | .sd .. => 11
+
+theorem HashInput.idxOf_tag (x : HashInput) : allHSTags.idxOf x.tag = x.code := by
+  cases x <;> simp only [HashInput.tag, HashInput.code] <;> decide
+
+/-- The encoding is injective across all 12 domains and all fields. -/
+theorem HashInput.encode_injective {a b : HashInput} (h : a.encode = b.encode) : a = b := by
+  have ht : a.tag = b.tag := by
+    rw [← HashInput.take_encode a, ← HashInput.take_encode b, h]
+  have hc : a.code = b.code := by
+    rw [← HashInput.idxOf_tag a, ← HashInput.idxOf_tag b, ht]
+  cases a <;> cases b <;>
+    first
+      | (simp [HashInput.code] at hc; done)
+      | skip
+  case cp.cp =>
+    rcases msgHScp_injective h with ⟨rfl, rfl, rfl, rfl⟩
+    rfl
+  case fp.fp =>
+    rcases msgHSfp_injective h with ⟨rfl, rfl, rfl, rfl, rfl⟩
+    rfl
+  case ch.ch =>
+    rcases msgHSch_injective h with ⟨rfl, rfl, rfl, rfl, rfl⟩
+    rfl
+  case fl.fl =>
+    rcases msgHSfl_injective h with ⟨rfl, rfl, rfl, rfl, rfl⟩
+    rfl
+  case f1.f1 =>
+    rcases msgHSf1_injective h with ⟨rfl, rfl, rfl, rfl⟩
+    rfl
+  case f2.f2 =>
+    rcases msgHSf2_injective h with ⟨rfl, rfl, rfl, rfl⟩
+    rfl
+  case sl.sl =>
+    rcases msgHSsl_injective h with ⟨rfl, rfl, rfl, rfl⟩
+    rfl
+  case nd.nd =>
+    rcases msgHSnd_injective h with ⟨rfl, rfl, rfl, rfl, rfl⟩
+    rfl
+  case pl.pl =>
+    rcases msgHSpl_injective h with ⟨rfl, rfl, rfl⟩
+    rfl
+  case so.so =>
+    rcases msgHSso_injective h with ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+    rfl
+  case tb.tb =>
+    rcases msgHStb_injective h with ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    rfl
+  case sd.sd =>
+    rcases msgHSsd_injective h with ⟨rfl, rfl, rfl, rfl⟩
+    rfl
 
 end HashSortition
