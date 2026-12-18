@@ -1,0 +1,57 @@
+# go-algorand b0c762393, go1.27.4 linux/arm64
+--- PASS: TestHashSortitionMirrorsMatch (0.00s)
+== msgp upper bounds (what TestMaxSizesCorrect pins) ==
+VrfProofMaxSize today: 165 (an 80-byte proof encodes to 82 bytes; msgp bounds a byte array at 2 bytes per element)
+UnauthenticatedVoteMaxSize today: 1228
+TransmittedPayloadMaxSize today: 5250618
+depth 19: UnauthenticatedVoteMaxSize -> 1804; TransmittedPayloadMaxSize -> 5251706 (+1088)
+depth 23: UnauthenticatedVoteMaxSize -> 1932; TransmittedPayloadMaxSize -> 5251962 (+1344)
+depth 26: UnauthenticatedVoteMaxSize -> 2028; TransmittedPayloadMaxSize -> 5252154 (+1536)
+== largest encoded single vote (all integer fields at maximum) ==
+depth 19 step 2   : credential  672 B, vote 1183 B
+depth 19 step 255 : credential  736 B, vote 1248 B
+depth 23 step 2   : credential  800 B, vote 1311 B
+depth 23 step 255 : credential  864 B, vote 1376 B
+depth 26 step 2   : credential  896 B, vote 1407 B
+depth 26 step 255 : credential  960 B, vote 1472 B
+== worst-case bundles: every voter has weight 1 (limit   6291456 B = 6.00 MiB) ==
+depth 19 soft threshold 2267: no equivocation   2287583 B = 2.18 MiB | all equivocating   3552568 B = 3.39 MiB
+depth 19 cert threshold 1112: no equivocation   1122188 B = 1.07 MiB | all equivocating   1742683 B = 1.66 MiB
+depth 19 next threshold 3838: no equivocation   3872722 B = 3.69 MiB | all equivocating   6014325 B = 5.74 MiB
+depth 19 late threshold  320: no equivocation    333301 B = 0.32 MiB | all equivocating    511860 B = 0.49 MiB
+depth 19 redo threshold 1768: no equivocation   1897245 B = 1.81 MiB | all equivocating   2883788 B = 2.75 MiB
+depth 19 down threshold 4560: no equivocation   4893061 B = 4.67 MiB | all equivocating   7437540 B = 7.09 MiB  OVER
+depth 23 soft threshold 2267: no equivocation   2577759 B = 2.46 MiB | all equivocating   3842744 B = 3.66 MiB
+depth 23 cert threshold 1112: no equivocation   1264524 B = 1.21 MiB | all equivocating   1885019 B = 1.80 MiB
+depth 23 next threshold 3838: no equivocation   4363986 B = 4.16 MiB | all equivocating   6505589 B = 6.20 MiB  OVER
+depth 23 late threshold  320: no equivocation    374261 B = 0.36 MiB | all equivocating    552820 B = 0.53 MiB
+depth 23 redo threshold 1768: no equivocation   2123549 B = 2.03 MiB | all equivocating   3110092 B = 2.97 MiB
+depth 23 down threshold 4560: no equivocation   5476741 B = 5.22 MiB | all equivocating   8021220 B = 7.65 MiB  OVER
+depth 26 soft threshold 2267: no equivocation   2795391 B = 2.67 MiB | all equivocating   4060376 B = 3.87 MiB
+depth 26 cert threshold 1112: no equivocation   1371276 B = 1.31 MiB | all equivocating   1991771 B = 1.90 MiB
+depth 26 next threshold 3838: no equivocation   4732434 B = 4.51 MiB | all equivocating   6874037 B = 6.56 MiB  OVER
+depth 26 late threshold  320: no equivocation    404981 B = 0.39 MiB | all equivocating    583540 B = 0.56 MiB
+depth 26 redo threshold 1768: no equivocation   2293277 B = 2.19 MiB | all equivocating   3279820 B = 3.13 MiB
+depth 26 down threshold 4560: no equivocation   5914501 B = 5.64 MiB | all equivocating   8458980 B = 8.07 MiB  OVER
+== today, same worst case with 80-byte proofs ==
+soft threshold 2267:    943252 B = 0.90 MiB
+cert threshold 1112:    462772 B = 0.44 MiB
+next threshold 3838:   1596788 B = 1.52 MiB
+late threshold  320:    133301 B = 0.13 MiB
+redo threshold 1768:    735669 B = 0.70 MiB
+down threshold 4560:   1897141 B = 1.81 MiB
+== block + certificate response (rpcs.EncodedBlockCert) ==
+block upper estimate:   5242881 B = 5.00 MiB (MaxTxnBytesPerBlock 5242880 + empty block 1)
+depth 19: cert   1122188 B = 1.07 MiB, block+cert   6365069 B = 6.07 MiB  OVER by 73613 B
+depth 23: cert   1264524 B = 1.21 MiB, block+cert   6507405 B = 6.21 MiB  OVER by 215949 B
+depth 26: cert   1371276 B = 1.31 MiB, block+cert   6614157 B = 6.31 MiB  OVER by 322701 B
+== largest committee that fits under the limit, all weight 1, no equivocation ==
+depth 19 step 2   : 1009 B per vote -> 6235 votes in 6 MiB
+depth 19 step 255 : 1073 B per vote -> 5863 votes in 6 MiB
+depth 23 step 2   : 1137 B per vote -> 5533 votes in 6 MiB
+depth 23 step 255 : 1201 B per vote -> 5238 votes in 6 MiB
+depth 26 step 2   : 1233 B per vote -> 5102 votes in 6 MiB
+depth 26 step 255 : 1297 B per vote -> 4850 votes in 6 MiB
+--- PASS: TestHashSortitionSizes (0.52s)
+PASS
+ok  	github.com/algorand/go-algorand/agreement	2.233s

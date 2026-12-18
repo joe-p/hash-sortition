@@ -219,18 +219,37 @@ Behaviour of the recommended Balanced constants (`P = 2`, `ρ = 6`, `M_min = 2^1
 
 For Balanced across lifetimes: ~8 s at `R = 100k`, ~130 s at `R = 3M`, ~17.5 min at `R = 16.78M` on one core. The work parallelises almost linearly.
 
+Measured with the reference implementation in [ref/](./ref/) (Go standard-library SHA-512/256, Apple arm64 core with SHA-512 instructions), Balanced: 4.2 s at `R = 100k` and 64 s at `R = 3M` on one core, 9.3 s at `R = 3M` on eight cores. That is about 6.5M hashes/s per core, twice the Xeon estimate above.
+
 **Storage.** The 32-byte master seed, plus an optional cache of subtree roots (256 KB for Balanced at `R = 3M` with 1,024-leaf subtrees). Rebuilding one subtree to produce a path takes on the order of 50,000 hashes, tens of milliseconds.
 
 **Credential size.** 32 bytes for the revealed value, 32 bytes of in-slot sibling data for ordered steps (64 bytes for Late, 96 bytes for Redo and Down), and 32 bytes per tree level. At depth 23 that is 800 bytes for ordered steps (including stored cert votes) and 864 bytes for Redo and Down; at depth 26, 896 and 960 bytes. An ECVRF proof is 80 bytes.
 
-**Message-size limits.** Every go-algorand limit that covers a credential has to be recomputed from worst-case serialized sizes, not typical ones. The figures below are estimates and have not been measured (section 8).
+**Message-size limits.** Measured against go-algorand `b0c762393` by encoding the agreement wire types with the 80-byte proof replaced by a credential ([ref/_go-algorand/](./ref/_go-algorand/), `mise run sizes`). The "Today" column is the same worst case with 80-byte proofs; its vote and all-equivocation figures are derived from the measured per-vote overheads. Bundle figures are the worst case in which every voter has weight 1, so a bundle holds as many votes as its threshold. `VoteBundleTagMaxSize` and `network.MaxMessageLength` are both 6 MiB (6,291,456 bytes).
 
-- **`AgreementVoteTagMaxSize`** is 1228 today and is pinned by `TestMaxSizesCorrect` to `UnauthenticatedVoteMaxSize()`, the msgp upper bound for a vote with an 80-byte proof. That bound is far above the ~468-byte typical vote. Replacing 80 bytes with a credential of up to 960 bytes puts it near 2.1 KB.
-- **`ProposalPayloadTagMaxSize`** covers `unauthenticatedProposal`, which embeds `SeedProof` (replaced by the period-0 opening, up to 896 bytes) and `PriorVote`. It must grow as well.
-- **`VoteBundleTagMaxSize` and `network.MaxMessageLength`** are 6 MiB. A `Down` bundle needs weight 4,560. If every voter has weight 1 at depth 26, each vote carries a 960-byte credential plus about 290 bytes of sender and one-time signature, giving roughly 5.7 to 5.9 MB before any equivocation votes, which carry two signatures each and can push the bundle over the limit. `Next` bundles (weight 3,838) reach about 4.6 MB the same way.
-- **Block plus certificate.** The block service returns a block of up to 5 MiB together with its certificate in one message. A cert bundle of 1,112 weight-1 voters at depth 23 is about 1,112 x (800 + 256 + 32) = 1.21 MB, more than the 1 MiB left under the 6 MiB limit.
+| | Today | d = 19 | d = 23 | d = 26 |
+|---|---|---|---|---|
+| Largest encoded vote (Down) | 591 B | 1,248 B | 1,376 B | 1,472 B |
+| `UnauthenticatedVoteMaxSize()` (msgp bound) | 1,228 | 1,804 | 1,932 | 2,028 |
+| `TransmittedPayloadMaxSize()` (msgp bound) | 5,250,618 | +1,088 | +1,344 | +1,536 |
+| Cert bundle, 1,112 votes | 0.44 MiB | 1.07 MiB | 1.21 MiB | 1.31 MiB |
+| Soft bundle, 2,267 votes | 0.90 MiB | 2.18 MiB | 2.46 MiB | 2.67 MiB |
+| Next bundle, 3,838 votes | 1.52 MiB | 3.69 MiB | 4.16 MiB | 4.51 MiB |
+| Down bundle, 4,560 votes | 1.81 MiB | 4.67 MiB | 5.22 MiB | 5.64 MiB |
+| Down bundle, every vote an equivocation | 4.24 MiB (derived) | 7.09 MiB | 7.65 MiB | 8.07 MiB |
+| Full block (5 MiB) plus cert bundle | 5.44 MiB | 6.07 MiB | 6.21 MiB | 6.31 MiB |
 
-All-weight-1 committees are far from typical, but the limits are hard ones. The options are to raise the limits, lower the maximum depth, or deduplicate path hashes inside bundles and certificates.
+What follows from the table:
+
+- **Single votes.** `AgreementVoteTagMaxSize` and `VotePackedTagMaxSize` are pinned by `TestMaxSizesCorrect` to the msgp bound and rise from 1,228 to at most 2,028. The msgp bound for a fixed byte array counts two bytes per element, which is why today's bound is so far above a real vote; a variable-length credential field is bounded at its length plus a 5-byte prefix.
+- **Proposal payloads.** `ProposalPayloadTagMaxSize` rises by at most 1,536 bytes: the period-0 opening replaces `SeedProof`, and `PriorVote` carries a credential.
+- **Bundles without equivocation fit** under 6 MiB at every depth. The tightest is Down at depth 26, with 0.36 MiB to spare.
+- **Bundles with equivocation can exceed 6 MiB.** Each equivocation vote costs 558 bytes more than a plain vote (a second signature and two proposal values). `makeBundle` packs plain votes first and adds equivocation votes only to reach the threshold. A weight-1 Down bundle exceeds the limit once it holds more than 675 equivocation votes at depth 26 (15% of the threshold), 1,460 at depth 23 (32%), or 2,506 at depth 19 (55%). A weight-1 Next bundle exceeds it above 2,793 at depth 26 and never at depth 19. Under the 80% honest-stake assumption the depth-23 and depth-19 cases need more equivocating weight than the adversary is expected to hold; the depth-26 Down case does not.
+- **Block plus certificate exceeds 6 MiB at every depth** when a full block meets a weight-1 certificate. The websocket block service (`UniEnsBlockReq`) sends both in one message under `MaxMessageLength`. The HTTP block fetcher allows 10 MiB (`fetcherMaxBlockBytes`) and is not affected. With a full block, 1.0 MiB is left for the certificate, which holds about 1,039 weight-1 votes at depth 19, 922 at depth 23 and 850 at depth 26, against a threshold of 1,112.
+
+Recommendation: raise `network.MaxMessageLength` and `VoteBundleTagMaxSize` to 10 MiB, the value the HTTP block fetcher already uses. That covers every row of the table, including the all-equivocation Down bundle at depth 26 (8.07 MiB), without changing the certificate format or lowering the maximum depth. Nodes drop peers that send oversize messages, so the new limits have to be deployed in a release before the consensus upgrade that enables hash sortition. Path deduplication inside bundles then becomes a bandwidth optimisation and is not needed for correctness.
+
+All-weight-1 committees are far from typical; a typical bundle has about 500 distinct voters. The typical cost is bandwidth and storage, covered next.
 
 Canonical consensus votes and certificates remain self-contained (full paths), with typical sizes reduced outside consensus:
 
@@ -240,7 +259,7 @@ Canonical consensus votes and certificates remain self-contained (full paths), w
   - There is no worst-case saving. Adjacent leaves on either side of an aligned subtree boundary (for example `2^22 - 1` and `2^22`) need the full path, and pool slots are effectively random. A cache miss also falls back to the full path.
 - **Stored certificates.** A typical cert bundle (~500 distinct voters) grows from ~190 KB to ~550 KB (~2.9x). Non-archival nodes prune old rounds (~1,000 rounds retained, ~550 MB) and sync via catchpoints and State Proofs. For archival storage and range catchup, batching consecutive certificates (e.g., per 256-round State Proof interval) and deduplicating repeated upper Merkle paths per active voter recovers ~50-70% of the overhead without changing the canonical certificate format; historical cert bundles can also be pruned once superseded by State Proofs.
 
-**Verification.** At most about 40 chain hashes plus about 25 tree hashes: roughly 20 microseconds at the measured rate. The iVRF paper reports 0.02 ms for evaluation and verification, faster than ECVRF.
+**Verification.** At most about 40 chain hashes plus about 25 tree hashes: roughly 20 microseconds at the Xeon rate above. Measured with the reference implementation at depth 19 on the arm64 core: 3.2 microseconds for a proposal credential, 3.4 for cert, 3.3 for Down, and 8.4 for `next_35`, the longest chain. The iVRF paper reports 0.02 ms for evaluation and verification, faster than ECVRF.
 
 ## 7. Security considerations
 
@@ -263,8 +282,8 @@ Canonical consensus votes and certificates remain self-contained (full paths), w
    - Complete in prose, not mechanized: ROM pseudorandomness and single-challenge QROM pseudorandomness. These are candidates for EasyCrypt or qrhl-tool.
    - Proof sketches: the QROM multi-challenge bound and the QROM half of seed-chain composition.
 2. **Consensus-level security.** The cryptographic results do not by themselves show that Algorand's agreement and seed-lookback guarantees survive. That needs a separate argument covering predictable recovery committees after pool reuse, the chain-ordering leak, and the re-proposal rule relied on in section 4.6, under the specification's assumption of at least 80% honest online stake.
-3. **Worst-case serialized sizes.** Measure votes, packed votes, proposal payloads, bundles with equivocations, certificates, and block-plus-certificate responses, then choose between raising limits, lowering the maximum depth, and deduplicating paths (section 6).
-4. **Shared test vectors** between the Lean definitions and a reference implementation, especially at tree-depth boundaries and for fast-recovery openings.
+3. **Message-size limits.** Section 6 measures worst-case sizes and recommends raising `network.MaxMessageLength` and `VoteBundleTagMaxSize` to 10 MiB. Open: whether go-algorand maintainers accept that over a lower maximum depth or path deduplication, the rollout order for the new limits, and a measurement of packed (`vpack`) votes, which needs the codec extension of section 6 to exist first.
+4. **Independent implementations.** [ref/](./ref/) is checked against the Lean definitions with a toy hash and publishes SHA-512/256 vectors in `ref/testdata/vectors.json`, including both sides of a tree-depth boundary and every fast-recovery opening. A second implementation checked against those vectors is still needed, as is a go-algorand integration.
 5. **Transition:** running ECVRF and the hash scheme side by side across a protocol upgrade.
 
 ## 9. References

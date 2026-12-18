@@ -5,3 +5,15 @@ lean = "4.36.0"
 description = "Machine-check all Lean 4 security proofs"
 dir = "formal"
 run = ["lake build", "./scripts/check-hashids.sh"]
+
+[tasks.ref]
+description = "Test the Go reference implementation, including against vectors from the Lean definitions"
+dir = "ref"
+run = [
+  "sh -c 'cd ../formal && lake exe vectors' | diff - testdata/lean_toy.txt",
+  "go test ./...",
+]
+
+[tasks.sizes]
+description = "Measure worst-case serialized message sizes in a temporary go-algorand worktree"
+run = "./ref/measure-sizes.sh"

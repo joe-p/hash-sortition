@@ -4,3 +4,7 @@ defaultTargets = ["HashSortition"]
 
 [[lean_lib]]
 name = "HashSortition"
+
+[[lean_exe]]
+name = "vectors"
+root = "Vectors"
