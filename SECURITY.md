@@ -1,8 +1,8 @@
 # Formal Security Mapping: Hash-Based Sortition as an Indexed VRF
 
-**Status:** formalization draft, unreviewed. Companion to [SPEC.md](./SPEC.md).
+**Status:** formalization draft (ROM, QROM, and seed-chain composition complete; unreviewed). Companion to [SPEC.md](./SPEC.md).
 
-This document maps the hash-based sortition construction in [SPEC.md](./SPEC.md) onto the **indexed Verifiable Random Function (iVRF)** framework of Esgin et al. (AsiaCCS 2023, ePrint 2022/993), proves **completeness**, **malicious-key uniqueness** (in the standard model from collision resistance), and **multi-user adaptive-corruption pseudorandomness** in the single-primitive Random Oracle Model (ROM), states Quantum Random Oracle Model (QROM) bounds, and bridges the primitive-level properties to Algorand ABFT.
+This document maps the hash-based sortition construction in [SPEC.md](./SPEC.md) onto the **indexed Verifiable Random Function (iVRF)** framework of Esgin et al. (AsiaCCS 2023, ePrint 2022/993), proves **completeness**, **malicious-key uniqueness** (in the standard model from collision resistance), and **multi-user adaptive-corruption pseudorandomness** in both the **Random Oracle Model (ROM)** and the **Quantum Random Oracle Model (QROM)**, and formalizes **seed-chain composition** within Algorand ABFT.
 
 ---
 
@@ -267,30 +267,183 @@ $$
 
 ---
 
-### 3.4 Quantum Random Oracle Model (QROM) Bounds
-Because post-quantum security is the primary motivation for replacing ECVRF:
-- **Uniqueness:** Theorem 1 is a black-box reduction to collision resistance of $H$ and holds directly against quantum adversaries (against generic quantum collision search on 256-bit SHA-512/256, complexity is $O(2^{256/3}) \approx 2^{85}$ in the BHT memory model, or higher under realistic memory-cost models).
-- **Multi-user pseudorandomness:** Because every secret-bearing domain (`HScp`, `HSfp`, `HSch`, `HSfl`, `HSso`, `HStb`, `HSsd`) is tweaked with the account address $I$ and exact position $(i, k/j)$, every unrevealed secret occupies a unique point in the oracle domain across all $U$ users. Applying the semi-classical One-Way to Hiding (O2H) lemma (Ambainis–Hamburg–Unruh, CRYPTO 2019) together with adaptive reprogramming (Grilo–Hövelmanns–Hülsing–Majenz, EUROCRYPT 2021) for the lazily programmed secrets gives an expected QROM bound of:
-  $$\mathsf{Adv}^{\mathrm{mu\text{-}PR}}_{\mathcal{A}}(\lambda) \le O\!\left(\frac{q_H}{2^{\lambda/2}}\right)$$
-  yielding $\sim 128$ bits of post-quantum pseudorandomness security, independent of $U$, $L$, and $N$ (without account- and position-tweaks, multi-target Grover over $U \cdot (N + 3) L$ targets would degrade security by $\frac{1}{2}\log_2(U (N + 3) L)$ bits—e.g., $\sim 22$ bits lost at $U = 2^{16}, L = 2^{23}$).
-  - *Status:* Turning this into a self-contained QROM proof with explicit constants for interleaved quantum $H$ queries and adaptive classical $\mathcal{O}_{\mathrm{eval}}/\mathcal{O}_{\mathrm{corrupt}}$ queries (handling the shrinking punctured set $S_t$ without a factor-$L$ guessing loss) is Step 2 of the remaining work (Section 5).
+### 3.4 Multi-User Adaptive-Corruption Pseudorandomness in the QROM
+
+Because post-quantum security is the primary motivation for replacing ECVRF, we analyze both uniqueness and multi-user adaptive-corruption pseudorandomness against quantum adversaries $\mathcal{A}$ granted quantum superposition access $U_H : |x, y\rangle \mapsto |x, y \oplus H(x)\rangle$ (up to $q_H$ queries) alongside adaptive **classical** access to $\mathcal{O}_{\mathrm{keygen}}, \mathcal{O}_{\mathrm{corrupt}}, \mathcal{O}_{\mathrm{eval}}, \mathcal{O}_{\mathrm{chal}}$.
+
+- **Quantum uniqueness:** Theorem 1 is a black-box reduction to collision resistance of $H$ and holds directly against quantum adversaries (against generic quantum collision search on 256-bit SHA-512/256, query complexity is $\Theta(2^{256/3}) \approx 2^{85}$ in the BHT model, or higher under realistic memory-cost models).
+
+For pseudorandomness, we avoid both a factor-$L$ challenge-index guessing loss and any factor-$N$ chain-induction loss by proving a direct dynamic-set telescoping lemma (a self-contained linear-algebraic variant of One-Way to Hiding, Ambainis–Hamburg–Unruh CRYPTO 2019) combined with Fourier-basis / compressed-oracle challenge reprogramming (Zhandry CRYPTO 2019; Grilo–Hövelmanns–Hülsing–Majenz EUROCRYPT 2021).
+
+**Lemma 1 (Dynamic-Set Quantum Oracle Telescoping).** *Consider a quantum adversary $\mathcal{A}$ making $q$ quantum queries to an oracle and interleaved classical oracle calls and measurements, purified onto a joint register $\mathcal{H}_A \otimes \mathcal{H}_C$ where $\mathcal{H}_C$ records the classical transcript $|c_t\rangle$ (written via CNOTs and never uncomputed). Let $\{O_t\}_{t=1}^q$ and $\{O'_t\}_{t=1}^q$ be two transcript-dependent oracle families on input domain $X$ such that:*
+1. *all local unitaries and classical oracle transitions $W_t$ between queries are identical in both worlds (for each fixed realization of the underlying randomness);*
+2. *at query $t$, $O_t(c_t)$ and $O'_t(c_t)$ agree on every $x \notin S_t(c_t)$ for a transcript-dependent subset $S_t(c_t) \subseteq X$.*
+
+*Let $|\phi_t\rangle$ be the purified state immediately before query $t$ in the $\{O'_t\}$ world, and let $\Pi_t = \sum_{c_t} |c_t\rangle\langle c_t|_C \otimes P_{S_t(c_t)}$ project onto query inputs in $S_t(c_t)$. Then for any binary output event $E$:*
+
+$$
+\left|\Pr[\mathcal{A}^{\{O_t\}} \in E] - \Pr[\mathcal{A}^{\{O'_t\}} \in E]\right|
+\le 2 \sum_{t=1}^{q} \sqrt{\mathbb{E}\!\left[\left\|\Pi_t |\phi_t\rangle\right\|^2\right]}.
+$$
+
+*Proof.* Let $|\psi_1\rangle = |\phi_1\rangle$ be the initial state, $|\psi_{q+1}\rangle = W_q U_{O_q} \cdots W_1 U_{O_1} |\psi_1\rangle$, and $|\phi_{q+1}\rangle = W_q U_{O'_q} \cdots W_1 U_{O'_1} |\phi_1\rangle$. By exact telescoping:
+$$
+|\psi_{q+1}\rangle - |\phi_{q+1}\rangle = \sum_{t=1}^{q} \left(W_q U_{O_q} \cdots W_t\right)\left(U_{O_t} - U_{O'_t}\right) |\phi_t\rangle.
+$$
+Because $O_t(c_t)$ and $O'_t(c_t)$ agree outside $S_t(c_t)$, we have $(U_{O_t} - U_{O'_t})(I - \Pi_t) = 0$, so $(U_{O_t} - U_{O'_t}) |\phi_t\rangle = (U_{O_t} - U_{O'_t}) \Pi_t |\phi_t\rangle$. Since every $W_q U_{O_q} \cdots W_t$ is unitary and $\|U_{O_t} - U_{O'_t}\|_{\mathrm{op}} \le \|U_{O_t}\|_{\mathrm{op}} + \|U_{O'_t}\|_{\mathrm{op}} = 2$:
+$$
+D_{\mathrm{tr}}(|\psi_{q+1}\rangle, |\phi_{q+1}\rangle)
+= \sqrt{1 - |\langle\psi_{q+1}|\phi_{q+1}\rangle|^2}
+\le \left\|\,|\psi_{q+1}\rangle - |\phi_{q+1}\rangle\,\right\|
+\le 2 \sum_{t=1}^{q} \left\|\Pi_t |\phi_t\rangle\right\|.
+$$
+Taking expectation over the oracle/secret randomness and applying Jensen's inequality ($\mathbb{E}[\sqrt{X}] \le \sqrt{\mathbb{E}[X]}$) yields the stated bound. $\square$
+
+**Theorem 3 (Multi-User Adaptive-Corruption Pseudorandomness in the QROM).** *Model $H$ as a quantum random oracle. For any quantum adversary $\mathcal{A}$ making at most $q_H$ quantum queries to $H$ and an arbitrary number $U$ of classical adaptive user registrations, corruptions, and evaluation queries:*
+
+$$
+\mathsf{Adv}^{\mathrm{mu\text{-}PR}}_{\mathcal{A}}(\lambda) \le \frac{6 q_H + 2\sqrt{q_H}}{2^{\lambda/2}}
+\qquad\left(\text{and } \le \frac{8 q_H}{2^{\lambda/2}} \text{ for all } q_H \ge 1\right).
+$$
+
+*Equivalently, in the guessing-game normalization $\frac{1}{2}\mathsf{Adv}$, advantage is at most $(3 q_H + \sqrt{q_H}) / 2^{\lambda/2}$. The bound is completely independent of the number of users $U$, the tree size $L = 2^d$, the chain length $N$, and the number of classical queries.*
+
+*Proof.* Without loss of generality, modify $\mathsf{Exp}^{\mathrm{mu\text{-}PR}, b}_{\mathcal{A}}(\lambda)$ so that the challenger immediately halts and outputs $0$ upon the first freshness violation (calling $\mathcal{O}_{\mathrm{corrupt}}(I^*)$ or calling $\mathcal{O}_{\mathrm{eval}}(I^*, \mathsf{idx}, Q)$ such that $\mathsf{Unexposed}(\mathsf{pk}_{I^*}, \mathsf{idx}^*, \mathcal{Q}_{\mathrm{eval}}[I^*]) = 0$). Because the experiment already outputs $0$ whenever freshness is violated, halting immediately leaves $\Pr[\mathsf{Exp}^{\mathrm{mu\text{-}PR}, b}_{\mathcal{A}}(\lambda) = 1]$ strictly unchanged.
+
+**Exact pre-sampled representation of $G_0^b$.** Let $L_{\max} = 2^{d_{\max}}$ ($2^{26}$ under the recommended parameters and $R \le R_{\max}$). Sample an independent uniform base oracle $H_{\mathrm{base}} : \{0,1\}^* \to \{0,1\}^\lambda$, and independently for every $I \in \{0,1\}^{256}$, $i \in \{0, \dots, L_{\max}-1\}$, $k \in \{0, \dots, N\}$, and $j \in \mathcal{F}$, sample uniform strings $K_I, c_{I, i, k}, \mathsf{fr}_{I, i}[j], \mathsf{fl}_{I, i}[j] \xleftarrow{\$} \{0,1\}^\lambda$. Define the static oracle $H_{\mathrm{prog}}$ to equal $H_{\mathrm{base}}$ everywhere except on the finite set $P$ of secret-bearing internal inputs, where:
+$$
+\begin{aligned}
+H_{\mathrm{prog}}(\text{"HScp"} \parallel K_I \parallel I \parallel \mathsf{enc}_{64}(i)) &\coloneqq c_{I, i, N}, \\
+H_{\mathrm{prog}}(\text{"HSfp"} \parallel K_I \parallel I \parallel \mathsf{enc}_{64}(i) \parallel \mathsf{enc}_8(j)) &\coloneqq \mathsf{fr}_{I, i}[j], \\
+H_{\mathrm{prog}}(\text{"HSch"} \parallel I \parallel \mathsf{enc}_{64}(i) \parallel \mathsf{enc}_8(k) \parallel c_{I, i, k+1}) &\coloneqq c_{I, i, k} \quad (k = 0 \dots N-1), \\
+H_{\mathrm{prog}}(\text{"HSfl"} \parallel I \parallel \mathsf{enc}_{64}(i) \parallel \mathsf{enc}_8(j) \parallel \mathsf{fr}_{I, i}[j]) &\coloneqq \mathsf{fl}_{I, i}[j].
+\end{aligned}
+$$
+Every point in $P$ has a globally unique prefix $(\text{tag}, I, i)$ or $(\text{tag}, I, i, k/j)$, so no two programmed points can ever collide. Moreover, for any fixed $\{K_I\}$, the map $(H_{\mathrm{base}}|_{X \setminus P},\ \{c, \mathsf{fr}, \mathsf{fl}\}) \mapsto H_{\mathrm{prog}}$ is a **bijection** onto all functions $h : \{0,1\}^* \to \{0,1\}^\lambda$: its inverse uniquely recovers $\{c_{I, i, k}, \mathsf{fr}_{I, i}[j], \mathsf{fl}_{I, i}[j]\}$ by evaluating $h$ down each chain from $K_I$, thereby uniquely recovering $P$ and $H_{\mathrm{base}}|_{X \setminus P} = h|_{X \setminus P}$. Hence $(H_{\mathrm{prog}}, \{K_I\})$ has the **exact** uniform joint distribution of $(H, \{K_I\})$ in $G_0^b$, with zero statistical error.
+
+For any classical transcript $c_t$ up to query $t$, let $S_t^{\mathrm{int}}(c_t) \subseteq P$ be the subset of inputs in $P$ whose embedded secret ($K_I$, $c_{I, i, k+1}$, or $\mathsf{fr}_{I, i}[j]$) is still **unrevealed** in $c_t$ (i.e., $I \notin \mathcal{C}_t$, and for `HSch` $k+1 > \mathsf{max\_ord}_t[I, i]$, for `HSfl` $j \notin \mathsf{rev\_fr}_t[I, i]$). Notice that $S_t^{\mathrm{int}}(c_t)$ is well-defined even for unregistered accounts $I$ (since `HScp`/`HSfp`/`HSch`/`HSfl` do not depend on $[r_{\mathrm{fv}}, r_{\mathrm{lv}}]$), and shrinks monotonically ($S_1^{\mathrm{int}} \supseteq \dots \supseteq S_{q_H}^{\mathrm{int}}$) along every execution path. Define the dynamic lazily-programmed oracle $H_t(c_t)$ by:
+$$
+H_t(c_t)(x) \coloneqq \begin{cases} H_{\mathrm{base}}(x) & \text{if } x \in S_t^{\mathrm{int}}(c_t), \\ H_{\mathrm{prog}}(x) & \text{if } x \notin S_t^{\mathrm{int}}(c_t). \end{cases}
+$$
+Observe that $H_t$ agrees with $H_{\mathrm{base}}$ on every `HSso`, `HStb`, `HSsd`, `HSpl`, `HSf1`, `HSf2`, `HSsl`, and `HSnd` input, and never depends on any secret still unrevealed at time $t$. Also observe that all classical oracles $\mathcal{O}_{\mathrm{keygen}}$ (which only reads $c_{I, i, 0}, \mathsf{fl}_{I, i}[j]$ and evaluates $H_{\mathrm{base}}$ on `HSf1`/`HSf2`/`HSsl`/`HSnd`), $\mathcal{O}_{\mathrm{corrupt}}$, and $\mathcal{O}_{\mathrm{eval}}$ (which reads `HSpl` and `HSso` from $H_{\mathrm{base}}$) behave identically whether the quantum oracle is $H_{\mathrm{prog}}$ or $H_t$.
+
+We now bridge $G_0^0$ and $G_0^1$ through a common ideal game $G_3$ via four hops:
+
+- **Game $G_1$ (Pre-challenge lazy internal oracle):** Identical to $G_0^0$, except that for every query $t$ made **before** $\mathcal{O}_{\mathrm{chal}}$ is invoked ($\mathsf{chal\_done}(c_t) = 0$), $\mathcal{A}$ queries $H_t(c_t)$ instead of $H_{\mathrm{prog}}$. Once $\mathcal{O}_{\mathrm{chal}}(I^*, \mathsf{idx}^*, Q^*, w^*)$ is called, it returns $H_{\mathrm{base}}(X_{\mathrm{chal}}) = H_{\mathrm{prog}}(X_{\mathrm{chal}})$ (where $X_{\mathrm{chal}}$ is the set of $1 + w^* + 1$ challenge inputs on `HSso`/`HStb`/`HSsd` with secret $\mathsf{val}^*$) and all subsequent queries ($\mathsf{chal\_done}(c_t) = 1$) use $H_{\mathrm{prog}}$.
+  - **Hop 1 ($G_0^0 \to G_1$):** Apply Lemma 1 with $O_t = H_{\mathrm{prog}}$, $O'_t = H_t$ when $\mathsf{chal\_done}(c_t) = 0$, and $O'_t = H_{\mathrm{prog}}$ when $\mathsf{chal\_done}(c_t) = 1$. The difference set is $S_t(c_t) = S_t^{\mathrm{int}}(c_t)$ when $\mathsf{chal\_done}(c_t) = 0$ and $\emptyset$ otherwise. On the subspace $\mathsf{chal\_done}(c_t) = 0$ of $|\phi_t^{G_1}\rangle$, neither $\mathcal{O}_{\mathrm{chal}}$ nor any earlier oracle $H_1, \dots, H_{t-1}$ has ever touched any secret defining $S_t^{\mathrm{int}}(c_t)$ (by monotonicity $S_1^{\mathrm{int}} \supseteq \dots \supseteq S_t^{\mathrm{int}}$). Because every fixed input $x$ specifies at most one $(I, i, k/j)$ tweak, $\Pr[x \in S_t^{\mathrm{int}}(c_t) \mid c_t, |\phi_t^{G_1}\rangle] \le 2^{-\lambda}$. Therefore $\mathbb{E}[\|\Pi_t |\phi_t^{G_1}\rangle\|^2] \le 2^{-\lambda}$ for each $t \in \{1, \dots, q_H\}$, giving:
+    $$\left|\Pr[G_0^0 = 1] - \Pr[G_1 = 1]\right| \le \frac{2 q_H}{2^{\lambda/2}}.$$
+
+- **Game $G_2$ (Adaptive challenge reprogramming at $\mathcal{O}_{\mathrm{chal}}$):** Identical to $G_1$ before $\mathcal{O}_{\mathrm{chal}}$. When $\mathcal{O}_{\mathrm{chal}}(I^*, \mathsf{idx}^*, Q^*, w^*)$ is invoked, instead of returning $H_{\mathrm{base}}(X_{\mathrm{chal}})$, sample fresh independent uniform outputs $Y^* = (y^*, (t^*_1, \dots, t^*_{w^*}), z^*)$, return $Y^*$, and answer all subsequent queries ($\mathsf{chal\_done}(c_t) = 1$) using $H_{\mathrm{prog}, X_{\mathrm{chal}} \mapsto Y^*}$ (i.e., $H_{\mathrm{prog}}$ overwritten at $X_{\mathrm{chal}}$ with $Y^*$).
+  - **Hop 2 ($G_1 \to G_2$):** Purify $H_{\mathrm{base}}$ on the `HSso`/`HStb`/`HSsd` domains in Zhandry's Fourier basis $\mathcal{H}_{\mathrm{out}} = \bigotimes_x \mathcal{H}_x$, initialized in $|0_{\mathrm{Fourier}}\rangle^{\otimes} = |+\rangle^{\otimes}$. Up to the moment $\mathcal{O}_{\mathrm{chal}}$ is invoked, $G_1$ and $G_2$ are identical and produce the same joint state $|\Psi\rangle$. Each quantum query to $H_t$ modifies at most one register $\mathcal{H}_x$ away from $|0_{\mathrm{Fourier}}\rangle$, and each classical $\mathcal{O}_{\mathrm{eval}}$ query modifies at most one `HSso` register with $x \notin X_{\mathrm{chal}}$ (under freshness, $\mathcal{O}_{\mathrm{eval}}$ never evaluates the challenge `(I^*, idx*)`, and never touches `HStb`/`HSsd`). Thus every Fourier-basis database state $|D\rangle$ in the support of $|\Psi\rangle$ contains at most $q_H$ non-zero entries outside $\mathcal{Q}_{\mathrm{eval}}$ in the `HSso`/`HStb`/`HSsd` domains.
+  - Let $\Pi_{\mathrm{empty}}$ project onto databases $D$ with $D \cap X_{\mathrm{chal}} = \emptyset$, and write $|\Psi_0\rangle = \Pi_{\mathrm{empty}} |\Psi\rangle$ and $\epsilon = \|(I - \Pi_{\mathrm{empty}}) |\Psi\rangle\|$. On $|\Psi_0\rangle$, every register $x \in X_{\mathrm{chal}}$ is still in the untouched state $|+\rangle$, so measuring $\mathcal{H}_{X_{\mathrm{chal}}}$ in the computational basis (CPTP map $\mathcal{E}_1$ of $G_1$) and discarding $\mathcal{H}_{X_{\mathrm{chal}}}$ and preparing fresh uniform $|Y^*\rangle$ (CPTP map $\mathcal{E}_2$ of $G_2$) produce the **exact same state**: $\mathcal{E}_1(|\Psi_0\rangle\langle\Psi_0|) = \mathcal{E}_2(|\Psi_0\rangle\langle\Psi_0|)$. Since $\frac{1}{2}\||\Psi\rangle\langle\Psi| - |\Psi_0\rangle\langle\Psi_0|\|_1 = \frac{\epsilon\sqrt{4 - 3\epsilon^2}}{2} \le \epsilon$, contractivity of trace distance under $\mathcal{E}_1, \mathcal{E}_2$ (and all post-challenge operations, which are identical in $G_1$ and $G_2$) yields:
+    $$\left|\Pr[G_1 = 1] - \Pr[G_2 = 1]\right| \le 2\,\mathbb{E}\!\left[\|(I - \Pi_{\mathrm{empty}})|\Psi\rangle\|\right] \le 2\sqrt{\mathbb{E}\!\left[\|(I - \Pi_{\mathrm{empty}})|\Psi\rangle\|^2\right]}.$$
+  - Because $H_t$ before $\mathcal{O}_{\mathrm{chal}}$ never touches any unrevealed secret, $|\Psi\rangle$ and the chosen $(I^*, \mathsf{idx}^*, Q^*, w^*)$ are information-theoretically independent of $\mathsf{val}^* \xleftarrow{\$} \{0,1\}^\lambda$. For any fixed database $D$ with at most $q_H$ non-zero `HSso`/`HStb`/`HSsd` entries outside $\mathcal{Q}_{\mathrm{eval}}$, each entry matches $\mathsf{val}^*$ in its 32-byte `val` field with probability at most $2^{-\lambda}$, so $\Pr_{\mathsf{val}^*}[D \cap X_{\mathrm{chal}} \neq \emptyset] \le q_H / 2^\lambda$. Hence:
+    $$\left|\Pr[G_1 = 1] - \Pr[G_2 = 1]\right| \le \frac{2\sqrt{q_H}}{2^{\lambda/2}}.$$
+
+- **Game $G_3$ (Ideal game, independent of $b$):** Use $H_t(c_t)$ for **all** $q_H$ queries (both before and after $\mathcal{O}_{\mathrm{chal}}$), and on $\mathcal{O}_{\mathrm{chal}}$ return fresh uniform $Y^*$ without reprogramming.
+  - **Hop 3 ($G_2 \to G_3$):** Apply Lemma 1 with $O_t = H_{\mathrm{prog}, X_{\mathrm{chal}} \mapsto Y^*}$ (when $\mathsf{chal\_done}(c_t) = 1$, else $H_t$) and $O'_t = H_t$. For $\mathsf{chal\_done}(c_t) = 0$, the difference set is $\emptyset$; for $\mathsf{chal\_done}(c_t) = 1$ (prior to halting on any freshness violation), the difference set is $S_t(c_t) = S_t^{\mathrm{int}}(c_t) \cup X_{\mathrm{chal}}$. In $G_3$, $|\phi_t^{G_3}\rangle$ is completely independent of every unrevealed secret (including $\mathsf{val}^*$). Because $S_t^{\mathrm{int}}(c_t)$ lies in $\{\text{HScp}, \text{HSfp}, \text{HSch}, \text{HSfl}\}$ and $X_{\mathrm{chal}}$ lies in $\{\text{HSso}, \text{HStb}, \text{HSsd}\}$—disjoint domain tags—every fixed input $x$ satisfies $\Pr[x \in S_t^{\mathrm{int}}(c_t) \cup X_{\mathrm{chal}} \mid c_t, |\phi_t^{G_3}\rangle] \le 2^{-\lambda}$. By Lemma 1:
+    $$\left|\Pr[G_2 = 1] - \Pr[G_3 = 1]\right| \le \frac{2 q_H}{2^{\lambda/2}}.$$
+
+- **Hop 4 ($G_0^1 \to G_3$):** In both $G_0^1$ and $G_3$, $\mathcal{O}_{\mathrm{chal}}$ returns fresh uniform $Y^*$ independent of all secrets, and the only difference is $O_t = H_{\mathrm{prog}}$ vs $O'_t = H_t$ on $S_t^{\mathrm{int}}(c_t)$. By the identical application of Lemma 1 on $|\phi_t^{G_3}\rangle$:
+  $$\left|\Pr[G_0^1 = 1] - \Pr[G_3 = 1]\right| \le \frac{2 q_H}{2^{\lambda/2}}.$$
+
+Combining Hops 1–4 by the triangle inequality gives:
+$$
+\mathsf{Adv}^{\mathrm{mu\text{-}PR}}_{\mathcal{A}}(\lambda)
+= \left|\Pr[G_0^0 = 1] - \Pr[G_0^1 = 1]\right|
+\le \frac{2 q_H + 2\sqrt{q_H} + 2 q_H + 2 q_H}{2^{\lambda/2}}
+= \frac{6 q_H + 2\sqrt{q_H}}{2^{\lambda/2}}. \quad \square
+$$
+
+> **Multi-challenge extension (Corollary 2).** Suppose $\mathcal{A}$ is allowed up to $q_C$ adaptive calls to $\mathcal{O}_{\mathrm{chal}}(I^*_c, \mathsf{idx}^*_c, Q^*_c, w^*_c)$ on pairwise distinct unexposed $(I^*_c, \mathsf{idx}^*_c)$ pairs (all returned as real if $b=0$ or all independent uniform if $b=1$):
+> - **In the ROM (Theorem 2):** The exact same proof holds with **zero $q_C$ loss**: $\mathsf{Adv}^{\mathrm{mu\text{-}mPR}}_{\mathcal{A}}(\lambda) \le 2 q_H / 2^\lambda$, because $G_2^b$ already decouples every unrevealed secret simultaneously.
+> - **In the QROM (Theorem 3):** Applying Hop 2 sequentially at each of the $q_C$ challenge calls (while Hops 1, 3, and 4 remain unchanged with zero $q_C$ loss because each input $x$ still matches at most one unrevealed secret across all $q_C$ challenges) gives the elementary bound $\le (6 q_H + 2 q_C \sqrt{q_H}) / 2^{\lambda/2}$ (negligible for any practical $q_C$: e.g., even for $q_C = 2^{40}$ challenges and $q_H = 2^{80}$ quantum queries, $< 2^{-47}$). Using Zhandry's compressed-oracle bad-database invariant (`BadDB`) across all $q_C$ calls tightens the reprogramming term to $O(q_H / 2^{\lambda/2})$, removing $q_C$ altogether.
+
+> **Comparison with an untweaked construction.** If the `(I, i, k/j)` tweaks were omitted from `HScp`/`HSfp`/`HSch`/`HSfl`, a single query $x$ could simultaneously match up to $T = U \cdot (N + 3) \cdot L$ unrevealed secrets (plus internal chain-collision terms), inflating $\Pr[x \in S_t]$ from $2^{-\lambda}$ to $\le T / 2^\lambda$ and degrading the QROM bound by $\sqrt{T}$—losing $\frac{1}{2}\log_2(U (N+3) L) \approx 22$ bits at $U = 2^{16}, L = 2^{23}, N = 39$ (~106 bits vs ~128 bits). Account- and position-tweaking restores the full ~128-bit post-quantum security level at zero extra SHA-512/256 compression blocks.
 
 ---
 
-## 4. Bridging to Algorand ABFT
+## 4. Bridging to Algorand ABFT and Seed-Chain Composition
 
-To plug Proposition 1 and Theorems 1–2 into Algorand's agreement protocol, five protocol-level facts connect the iVRF games to consensus safety and liveness:
+### 4.1 Protocol-Level Bridges to Consensus Safety and Liveness
 
-1. **No grinding at registration (key-before-seed).** Keys for round $r$ are looked up at $r - \delta_b$ ($\delta_b = 320$), while the sortition seed $Q_{r-\delta_s}$ ($\delta_s = 2$) is derived from rounds well after $r - 320$ (crossing two 160-round re-randomisation intervals). Thus $\mathsf{pk}_I$ is fixed before $Q^*$ is determined, matching the order of events in both games.
+To plug Proposition 1 and Theorems 1–3 into Algorand's agreement protocol, four protocol-level facts connect the iVRF games to consensus safety and liveness (with seed-chain isolation handled separately in Section 4.2):
+
+1. **No grinding at registration (key-before-seed).** Keys for round $r$ are looked up at balance round $r - \delta_b$ ($\delta_b = 320$, `BalanceRound(r)` in `go-algorand/agreement/proposal.go`), while the sortition seed $Q_{r-\delta_s}$ ($\delta_s = 2$) is derived from rounds well after $r - 320$ (crossing two $\delta_s \delta_r = 160$-round re-randomization intervals). Thus $\mathsf{pk}_I$ is fixed before $Q_{r-2}$ is determined, matching the order of events in Theorems 1–3.
 2. **Main-region freshness ($p < P$).** On $p < P$, $\mathsf{Map}$ is injective in $(r, p)$. Within any period $(r, p)$, an honest participant advances through ordered steps in strictly non-decreasing order (`Propose` $\to$ `Soft` $\to$ `Cert` $\to$ `Next_0` $\to \dots$), and both `abft-broadcast-rules.md` and `go-algorand/agreement/player.go` enforce `step <= cert` before emitting a `Cert` vote. Hence $\mathsf{Unexposed}(\mathsf{pk}_I, \mathsf{idx}^*, \mathcal{Q}_{\mathrm{eval}}[I]) = 1$ holds deterministically for every future step of an honest participant (barring an in-flight network race between a node's own `Cert` and `Next_0` votes).
-3. **Pool-region degradation ($p \ge P$) and modulo bias.** In the ROM, $\mathsf{uint}_{256}(H(\text{"HSpl"} \parallel I \parallel \mathsf{enc}_{64}(r) \parallel \mathsf{enc}_{64}(p))) \bmod M$ has statistical distance at most $\Delta_{\mathrm{mod}} \le M / 2^\lambda < 2^{-230}$ from uniform over $\{0, \dots, M-1\}$. After $n$ overflow periods over a key's life, a fresh recovery period $(r^*, p^*)$ collides with an already-queried pool slot with probability at most $1 - (1 - 1/M)^n + n \cdot M / 2^\lambda \approx 1 - e^{-n/M}$ (Section 5 of [SPEC.md](./SPEC.md)). When no collision occurs, $\mathsf{Unexposed}$ holds and Theorem 2 applies verbatim. When a collision *does* occur, pseudorandomness is lost only for that participant (its selection becomes predictable to observers of the earlier reveal), while **Theorem 1 (uniqueness) still holds unconditionally**—the participant still cannot bias its sortition weight, produce conflicting credentials, or grind the seed.
-4. **Pool isolation of period-0 seed inputs.** Because $p = 0 < P$ always maps into the injective main region $[0, R \cdot P)$—strictly disjoint from the pool region $[R \cdot P, 2^d)$—pool collisions during network stalls can **never** expose any period-0 seed secret $c_{(r, 0), 1}$.
-5. **Fast-recovery repetition.** Repeating `Late`/`Redo`/`Down` every $\lambda_f = 300\text{ s}$ queries the exact same $(\mathsf{idx}, Q)$, intentionally re-emitting the same deterministic credential—identical to ECVRF today.
+3. **Pool-region degradation ($p \ge P$) and modulo bias.** In the ROM, $\mathsf{uint}_{256}(H(\text{"HSpl"} \parallel I \parallel \mathsf{enc}_{64}(r) \parallel \mathsf{enc}_{64}(p))) \bmod M$ has statistical distance at most $\Delta_{\mathrm{mod}} \le M / 2^\lambda < 2^{-230}$ from uniform over $\{0, \dots, M-1\}$. After $n$ overflow periods over a key's life, a fresh recovery period $(r^*, p^*)$ collides with an already-queried pool slot with probability at most $1 - (1 - 1/M)^n + n \cdot M / 2^\lambda \approx 1 - e^{-n/M}$ (Section 5 of [SPEC.md](./SPEC.md)). When no collision occurs, $\mathsf{Unexposed}$ holds and Theorems 2–3 apply verbatim. When a collision *does* occur, pseudorandomness is lost only for that participant (its selection becomes predictable to observers of the earlier reveal), while **Theorem 1 (uniqueness) still holds unconditionally**—the participant still cannot bias its sortition weight, produce conflicting credentials, or grind the seed.
+4. **Fast-recovery repetition.** Repeating `Late`/`Redo`/`Down` every $\lambda_f = 300\text{ s}$ queries the exact same $(\mathsf{idx}, Q)$, intentionally re-emitting the same deterministic credential—identical to ECVRF today.
 
 ---
 
-## 5. Remaining Formalization Work
+### 4.2 Seed-Chain Composition
 
-1. **Full self-contained QROM proof of the tweaked (and untweaked) chain + Merkle construction:** explicit dynamic-set semi-classical O2H / adaptive-reprogramming (or compressed-oracle) proof handling interleaved quantum $H$ queries and adaptive classical $\mathcal{O}_{\mathrm{eval}}/\mathcal{O}_{\mathrm{corrupt}}$ queries without a factor-$L$ guessing loss, with exact constants.
-2. **Seed-chain composition:** formalizing that replacing the separate `SeedProof` VRF with $\mathsf{SeedOut}(c_1, I, Q_{r-2}, r) = H(\text{"HSsd"} \parallel c_1 \parallel I \parallel Q_{r-2} \parallel \mathsf{enc}_{64}(r))$—including the fact that $c_1$ is shared across `HSso`/`HStb`/`HSsd` and derivable from later period-0 `Soft`/`Cert`/`Next` reveals—preserves Algorand's seed unpredictability and lookback bounds against adaptive proposer withholding.
-3. **Esgin et al. comparison & machine-checked verification (optional):** an explicit mapping table against the definitions in Esgin et al. (ePrint 2022/993) and machine-checked verification of Theorem 1 (uniqueness) and the ROM game hops (e.g., in Lean or EasyCrypt).
+In Algorand (`go-algorand/agreement/proposal.go`, `abft-messages.md`), the round-$r$ seed $Q_r$ is computed from the lookback seed $Q_{r - \delta_s}$ ($\delta_s = 2$), the committed block's original period $p_{\mathrm{orig}}$ and original proposer $I_{\mathrm{orig}}$, and (when $r \bmod (\delta_s \delta_r) < \delta_s$, with $\delta_r = 80$, $\delta_s \delta_r = 160$) the historical block digest $\mathsf{Digest}(B_{r - 160})$:
+
+$$
+\alpha_r = \begin{cases}
+H\!\left(\text{"PS"} \parallel \mathsf{msgpack}\!\left(\left\{\mathsf{addr}: I_{\mathrm{orig}},\ \mathsf{vrf}: \mathsf{SeedOut}\!\left(c_{I_{\mathrm{orig}}, i(r,0), 1},\ I_{\mathrm{orig}},\ Q_{r-2},\ r\right)\right\}\right)\right) & \text{if } p_{\mathrm{orig}} = 0, \\
+H(\text{"SD"} \parallel Q_{r-2}) & \text{if } p_{\mathrm{orig}} > 0,
+\end{cases}
+$$
+$$
+Q_r = H\!\left(\text{"PS"} \parallel \mathsf{msgpack}\!\left(\left\{\mathsf{alpha}: \alpha_r,\ \mathsf{hist}: \mathsf{hist}_r\right\}\right)\right),
+\quad
+\mathsf{hist}_r = \begin{cases}
+\mathsf{Digest}(B_{r-160}) & \text{if } r \bmod 160 < 2, \\
+0^{256} & \text{otherwise.}
+\end{cases}
+$$
+
+Here `verifyProposer` validates the period-0 opening $\pi$ for slot $(r, 0)$ against $\mathsf{pk}_{I_{\mathrm{orig}}}$ looked up at balance round $r - \delta_b$ ($r - 320$). Replacing ECVRF's separate `SeedProof` with $\mathsf{SeedOut}$ introduces two structural differences that must be accounted for explicitly: (i) the recovery pool exists for $p \ge P$, and (ii) the **same** secret $c_{I, i(r,0), 1}$ drives `HSso` (proposal weight), `HStb` (tie-breaking priority), and `HSsd` (seed contribution), and is also exposed if $I$ later reveals `Soft`/`Cert`/`Next` in period $(r, 0)$.
+
+**Lemma 2 (Pool Isolation of Period-0 Seed Secrets).** *For every protocol parameter choice with $P \ge 1$, every well-formed key $\mathsf{pk}_I = (\mathsf{root}, I, r_{\mathrm{fv}}, r_{\mathrm{lv}})$, and every round $r \in [r_{\mathrm{fv}}, r_{\mathrm{lv}}]$:*
+1. $\mathsf{Map}(\mathsf{pk}_I, (r, 0, \mathsf{Propose})) = \big((r - r_{\mathrm{fv}}) \cdot P,\ (\mathsf{ord}, 1)\big)$, *which lies in the main region $[0, R \cdot P)$.*
+2. *For every $\mathsf{idx}' = (r', p', s')$ with $r' \neq r$ or $p' \neq 0$, the leaf index $i' = \mathsf{Map}(\mathsf{pk}_I, \mathsf{idx}')_1$ satisfies $i' \neq (r - r_{\mathrm{fv}}) \cdot P$.*
+
+*Consequently, if an honest participant $I$ never invokes $\mathsf{Eval}$ for round $r$ before round $r$ begins, then $\mathsf{Unexposed}(\mathsf{pk}_I, (r, 0, \mathsf{Propose}), \mathcal{Q}_{\mathrm{eval}}[I]) = 1$ holds **deterministically** prior to round $r$—independent of all prior rounds and of arbitrary recovery-pool collisions ($p' \ge P$).*
+
+*Proof.* Since $0 < P$, $(r, 0)$ falls in the main-region branch of $\mathsf{Map}$ with $i(r, 0) = (r - r_{\mathrm{fv}}) \cdot P \in [0, R \cdot P)$. Any $(r', p')$ with $p' \ge P$ maps into the pool region $[R \cdot P, 2^d)$, which is strictly disjoint from $[0, R \cdot P)$. Any $(r', p') \neq (r, 0)$ with $p' < P$ maps to $(r' - r_{\mathrm{fv}}) \cdot P + p' \neq (r - r_{\mathrm{fv}}) \cdot P$ because $(r', p') \mapsto (r' - r_{\mathrm{fv}}) \cdot P + p'$ is injective on $[r_{\mathrm{fv}}, r_{\mathrm{lv}}] \times \{0, \dots, P - 1\}$. Hence no query for any $(r', p') \neq (r, 0)$ ever touches leaf $i(r, 0)$. $\square$
+
+**Theorem 4 (Seed-Chain Composition — Equivalence to Ideal-VRF Seed Chain).** *Consider a $T_{\mathrm{rnd}}$-round Algorand execution with adaptive adversary $\mathcal{A}$ (corrupting accounts dynamically subject to the $\delta_b = 320$-round key-registration lookback, observing all network messages, and adaptively withholding corrupted proposals or votes). Let $\mathsf{Real}^{\mathrm{HS}}_{\mathcal{A}}$ be the execution using the hash-based iVRF `(Eval, TieBreak, SeedOut)` for period-0 proposals and seed derivation, and let $\mathsf{Ideal}^{\mathrm{VRF}}_{\mathcal{A}}$ be the identical Algorand execution in which:*
+- *for every uncorrupted account $I \notin \mathcal{C}$ and every round $r$ (prior to $I$'s first round-$r$, period-$0$ broadcast), the tuple $(y_{I, r, 0}, (t_{I, r, 0, \mathsf{iter}})_{\mathsf{iter}=1..w}, z_{I, r})$ is replaced by fresh independent uniform strings in $\{0,1\}^\lambda$ (an Ideal VRF with independent `SeedProof`);*
+- *for every corrupted account $I \in \mathcal{C}$ with key $\mathsf{pk}_I$ active at $r - \delta_b$, $\mathcal{A}$ is bound to at most one valid output tuple $(y_{I, r, 0}, t_{I, r, 0, \cdot}, z_{I, r})$ per $(\mathsf{pk}_I, r, Q_{r-2})$ (matching Ideal-VRF uniqueness).*
+
+*Then for any distinguishing predicate $\mathsf{Win}$ over the execution transcript (in particular, seed prediction, seed biasing, or lookback failure across the $T_{\mathrm{rnd}}$ rounds):*
+
+$$
+\left|\Pr\!\left[\mathsf{Win}\!\left(\mathsf{Real}^{\mathrm{HS}}_{\mathcal{A}}\right)\right] - \Pr\!\left[\mathsf{Win}\!\left(\mathsf{Ideal}^{\mathrm{VRF}}_{\mathcal{A}}\right)\right]\right|
+\le \mathsf{Adv}^{\mathrm{CR}}_{H, \mathcal{B}}(\lambda) + \mathsf{Adv}^{\mathrm{mu\text{-}mPR}}_{\mathcal{A}'}(\lambda),
+$$
+
+*where $\mathsf{Adv}^{\mathrm{mu\text{-}mPR}}_{\mathcal{A}'}(\lambda) \le 2 q_H / 2^\lambda$ in the ROM (Theorem 2 / Corollary 2) and $\le (6 q_H + 2 q_C \sqrt{q_H}) / 2^{\lambda/2}$ (or $O(q_H / 2^{\lambda/2})$ via compressed-oracle `BadDB`) in the QROM (Theorem 3 / Corollary 2), with $q_C \le U \cdot T_{\mathrm{rnd}}$.*
+
+*Proof.* We verify the three properties required to reduce $\mathsf{Real}^{\mathrm{HS}}_{\mathcal{A}}$ to $\mathsf{Ideal}^{\mathrm{VRF}}_{\mathcal{A}}$:
+
+1. **Corrupted-proposer binding (no grinding beyond withholding).** Whenever $\mathcal{A}$ attempts to produce two valid period-0 proposals (or a conflicting `SeedOut` value $z_1 \neq z_2$) for the same account $I$, round $r$, and lookback seed $Q_{r-2}$ against the ledger-fixed key $\mathsf{pk}_I$ from round $r - \delta_b$, `verifyProposer` accepts both openings only if $\mathcal{A}$ breaks malicious-key uniqueness. By Theorem 1 and Corollary 1, the reduction $\mathcal{B}$ extracts a collision in $H$ with probability equal to this bad event, bounding it by $\mathsf{Adv}^{\mathrm{CR}}_{H, \mathcal{B}}(\lambda)$. Furthermore, because $\mathsf{pk}_I$ is fixed at $r - \delta_b = r - 320$, $\mathcal{A}$ cannot register a new key after the re-randomization rounds $r - 160$ and $r - 320$ that determine $Q_{r-2}$. Thus each corrupted proposer has at most one valid $z_{I, r}$ per round, leaving withholding its proposal (or forcing $p > 0$ fallback $\alpha_r = H(\text{"SD"} \parallel Q_{r-2})$) as its sole strategic action—identical to $\mathsf{Ideal}^{\mathrm{VRF}}_{\mathcal{A}}$.
+
+2. **Honest-proposer unpredictability and zero selection bias (shared-$c_1$ decoupling).** Construct a multi-challenge reduction $\mathcal{A}'$ against $\mathsf{Exp}^{\mathrm{mu\text{-}mPR}, b}$ (Corollary 2) that simulates the Algorand network for $\mathcal{A}$:
+   - Honest accounts are registered via $\mathcal{O}_{\mathrm{keygen}}$; adaptive corruptions are served via $\mathcal{O}_{\mathrm{corrupt}}$.
+   - At the start of round $r$, for every uncorrupted online account $I \notin \mathcal{C}$ whose key is active at $r - \delta_b$, Lemma 2 guarantees $\mathsf{Unexposed}(\mathsf{pk}_I, (r, 0, \mathsf{Propose}), \mathcal{Q}_{\mathrm{eval}}[I]) = 1$ regardless of all prior rounds and pool collisions. Prior to $I$'s first round-$r$, period-$0$ broadcast, $\mathcal{A}'$ queries $\mathcal{O}_{\mathrm{chal}}(I, (r, 0, \mathsf{Propose}), Q_{r-2}, w_{\max})$ to test pre-broadcast unpredictability and selection independence of $(y_{I, r, 0}, (t_{I, r, 0, \mathsf{iter}}), z_{I, r})$:
+     - Because in $b = 1$ the outputs $(y_{I, r, 0}, t_{I, r, 0, 1..w}, z_{I, r})$ are **jointly uniform and independent**, conditioning on the event that $I$ wins proposal sortition (a deterministic function of $y_{I, r, 0}$) and attains the lowest tie-breaking hash (a deterministic function of $t_{I, r, 0, 1..w}$) leaves $z_{I, r}$ **identically uniform and independent**—matching an Ideal VRF with an independent `SeedProof`.
+     - If $I$ is **not** selected at `Propose` ($w = 0$), $I$ broadcasts nothing at step `Propose` and $(I, r, 0)$ remains unexposed until/unless $I$ votes in a later period-0 step.
+     - If $I$ **is** selected at `Propose` ($w \ge 1$) and broadcasts its proposal, the broadcast opening $\pi$ (served via $\mathcal{O}_{\mathrm{eval}}$) reveals $c_{I, i(r,0), 1}$—the bottom-most secret ($k = 1$) of leaf $i(r, 0)$. By the partial-order chain structure and Lemma 2, revealing $c_{I, i(r,0), 1}$ leaves every later step of $(r, 0)$ ($k \ge 2$ and $\mathcal{F}$) and every other round/period $(r', p') \neq (r, 0)$ completely unexposed; hence the post-broadcast opening leaks no information beyond the published $(y_{I, r, 0}, t_{I, r, 0, 1..w}, z_{I, r})$ itself.
+
+3. **Harmlessness of later period-0 `Soft`/`Cert`/`Next` reveals of $c_{I, i(r,0), 1}$.** If an honest account $I$ is not selected to propose in $(r, 0)$ (or its proposal is out-prioritized) and subsequently reveals $c_{I, i(r,0), k}$ ($k \ge 2$) during `Soft`, `Cert`, or `Next` in period $(r, 0)$, the adversary learns $c_{I, i(r,0), 1}$ and can evaluate $z_{I, r} = \mathsf{SeedOut}(c_{I, i(r,0), 1}, I, Q_{r-2}, r)$:
+   - If $I$ was not selected at `Propose` ($w = 0$), no proposal with `OriginalProposer = I, OriginalPeriod = 0` can pass sortition-credential verification; learning $z_{I, r}$ cannot inject $z_{I, r}$ into $Q_r$.
+   - If $I$ was selected at `Propose` ($w \ge 1$), honest $I$ already broadcast its proposal (including $c_{I, i(r,0), 1}$) at step `Propose`, before entering `Soft`/`Cert`/`Next`; even under network reordering, observing $c_{I, i(r,0), 1}$ does not enable forging $I$'s Ed25519 signature over a block payload or altering $z_{I, r}$ (uniquely fixed by Corollary 1).
+   - By Lemma 2, $c_{I, i(r,0), 1}$ is never referenced in any other round $r' \neq r$ or any period $p' > 0$.
+
+Combining the collision-resistance bound (for corrupted-proposer binding) and the multi-challenge pseudorandomness bound (for honest-proposer decoupling) yields the stated indistinguishability from $\mathsf{Ideal}^{\mathrm{VRF}}_{\mathcal{A}}$. $\square$
+
+**Corollary 3 (Preservation of Algorand Seed Lookback Bounds).** *Because $\mathsf{Real}^{\mathrm{HS}}_{\mathcal{A}}$ is indistinguishable from $\mathsf{Ideal}^{\mathrm{VRF}}_{\mathcal{A}}$ up to $\mathsf{Adv}^{\mathrm{CR}} + \mathsf{Adv}^{\mathrm{mu\text{-}mPR}}$, Algorand's existing seed-unpredictability and lookback guarantees ($\delta_s = 2$, $\delta_r = 80$, $\delta_b = 320$, $\tau_{\mathrm{propose}} = 20$) against adaptive withholding by stake fraction $\beta < 1/3$ carry over verbatim—and remain completely unaffected by recovery-pool reuse during network stalls (Lemma 2).*
+
+---
+
+## 5. Remaining Optional Formalization Work
+
+All core cryptographic and consensus-composition proofs (completeness, malicious-key uniqueness, multi-user adaptive-corruption ROM and QROM pseudorandomness, and seed-chain composition) are now complete in prose form. Optional hardening steps before specification freeze:
+
+1. **Formal comparison table against Esgin et al. (ePrint 2022/993):** explicitly tabulating the delta between vanilla iVRF definitions and our partial-order, pool-aware, account-bound instantiation to streamline external cryptographic review.
+2. **Machine-checked verification:** formalizing Theorem 1 (uniqueness and canonical parsing) and Lemma 2 (pool isolation) in Lean, and the ROM game hops (Theorem 2) in EasyCrypt or CryptoVerif.
+3. **Protocol upgrade / dual-mode transition analysis:** formalizing the transition window where ECVRF and hash-based sortition keys coexist across a consensus upgrade (including seed-chain continuity across the activation round).

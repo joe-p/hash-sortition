@@ -203,7 +203,7 @@ For Balanced across lifetimes: ~8 s at `R = 100k`, ~130 s at `R = 3M`, ~17.5 min
 
 ## 8. Open questions
 
-1. Formal mapping onto the iVRF security definitions: syntax, domain separation, completeness, malicious-key uniqueness, and multi-user adaptive-corruption ROM pseudorandomness are formalized in [SECURITY.md](./SECURITY.md); a self-contained QROM proof and seed-chain composition remain.
+1. External cryptographic review of [SECURITY.md](./SECURITY.md) (which now covers syntax, domain separation, completeness, malicious-key uniqueness, multi-user adaptive-corruption ROM and QROM pseudorandomness, and seed-chain composition) and optional machine-checked verification.
 2. Transition: running ECVRF and the hash scheme side by side across a protocol upgrade.
 
 ## 9. References
