@@ -176,7 +176,10 @@ For Balanced across lifetimes: ~8 s at `R = 100k`, ~130 s at `R = 3M`, ~17.5 min
 
 **Storage.** The 32-byte master seed, plus an optional cache of subtree roots (256 KB for Balanced at `R = 3M` with 1,024-leaf subtrees). Rebuilding one subtree to produce a path takes on the order of 50,000 hashes, tens of milliseconds.
 
-**Credential size.** 32 bytes for the revealed value, 32 bytes of in-slot sibling data for ordered steps (64 bytes for Late, 96 bytes for Redo and Down), and 32 bytes per tree level: 800 bytes for ordered steps (including stored cert votes) and up to 864 bytes for fast recovery at depth 23, against 80 bytes for an ECVRF proof. This is added to every vote and to stored certificates. Verifiers could cache upper tree levels per participant to shorten gossip messages; stored certificates would still carry full paths.
+**Credential size, gossip, and stored certificates.** 32 bytes for the revealed value, 32 bytes of in-slot sibling data for ordered steps (64 bytes for Late, 96 bytes for Redo and Down), and 32 bytes per tree level: 800 bytes for ordered steps (including stored cert votes) and up to 864 bytes for fast recovery at depth 23, against 80 bytes for an ECVRF proof. Canonical consensus votes and certificates remain self-contained (full paths), with size mitigated outside consensus:
+
+- **Gossip (transport layer).** go-algorand already runs stateful per-peer vote compression (`network/vpack`, `VP` tag) that reduces a normal vote from ~468 bytes to ~155 bytes. Extending `vpack`'s per-connection LRU table to cache each sender's last `(leaf_index, path)` lets peers send only the bottom `k = bit_length(idx ^ prev_idx)` path hashes and reconstruct the canonical vote on receipt (0 path hashes / 64-byte credential within the same round, <= 192 bytes within 32 rounds at `P = 2`, falling back to full paths on cache miss or pool slots). Keeping this in `vpack` avoids consensus cache rules and fallback protocols.
+- **Stored certificates.** A cert bundle (~500 distinct voters) grows from ~190 KB to ~550 KB (~2.9x). Non-archival nodes prune old rounds (~1,000 rounds retained, ~550 MB) and sync via catchpoints and State Proofs. For archival storage and range catchup, batching consecutive certificates (e.g., per 256-round State Proof interval) and deduplicating repeated upper Merkle paths per active voter recovers ~50-70% of the overhead without changing the canonical certificate format; historical cert bundles can also be pruned once superseded by State Proofs.
 
 **Verification.** At most about 40 chain hashes plus about 25 tree hashes: roughly 20 microseconds at the measured rate. The iVRF paper reports 0.02 ms for evaluation and verification, faster than ECVRF.
 
@@ -195,9 +198,8 @@ For Balanced across lifetimes: ~8 s at `R = 100k`, ~130 s at `R = 3M`, ~17.5 min
 
 ## 8. Open questions
 
-1. Should upper-path caching be specified for gossip, and how do stored certificates stay compact?
-2. Formal mapping of this construction onto the iVRF security definitions (modified uniqueness and pseudorandomness).
-3. Transition: running ECVRF and the hash scheme side by side across a protocol upgrade.
+1. Formal mapping of this construction onto the iVRF security definitions (modified uniqueness and pseudorandomness).
+2. Transition: running ECVRF and the hash scheme side by side across a protocol upgrade.
 
 ## 9. References
 
