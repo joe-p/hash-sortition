@@ -47,22 +47,22 @@ Sources: `abft-parameters.md`, `abft-messages.md`, `abft-player-state.md`, `abft
 
 The participant holds a 32-byte master seed `K`. Every secret is derived from it, so nothing else needs to be stored.
 
-For slot index `i`:
+For account address `I` (32 bytes) and slot index `i`:
 
 ```
-top_i   = PRF(K, "HScp" || enc64(i))
-fr_i[j] = PRF(K, "HSfp" || enc64(i) || enc8(j))        j in {Late, Redo, Down}
+top_i   = H("HScp" || K || I || enc64(i))
+fr_i[j] = H("HSfp" || K || I || enc64(i) || enc8(j))   j in {Late, Redo, Down}
 ```
 
 ### 4.2 Per-slot structure: steps
 
-Each slot covers one period and must supply a separate value for each step. All in-slot and Merkle-tree hashes are tweaked with their position (slot index `i` and step/level index) to eliminate multi-target preimage loss across slots and chain steps while still fitting in a single 128-byte SHA-512/256 compression block (<= 77 bytes).
+Each slot covers one period and must supply a separate value for each step. All secret-derivation, in-slot, and Merkle-tree hashes are tweaked with the account address `I` and their exact position (slot index `i` and step/level index) to eliminate both per-key and cross-account multi-target preimage loss while still fitting in a single 128-byte SHA-512/256 compression block (<= 109 bytes; max 111 bytes before padding). Binding the tree to `I` disallows sharing one Merkle root across multiple accounts.
 
 **Ordered steps (propose, soft, cert, next_0 .. next_35)** use a hash chain of length N = 39:
 
 ```
 c_N = top_i
-c_k = H("HSch" || enc64(i) || enc8(k) || c_{k+1})      k = N-1 .. 0
+c_k = H("HSch" || I || enc64(i) || enc8(k) || c_{k+1})   k = N-1 .. 0
 ```
 
 Step number `k` reveals `c_k`, with propose = 1, soft = 2, cert = 3, next_j = 4 + j. A verifier hashes `k` times to reach `c_0`. Revealing `c_k` exposes only lower-numbered (earlier) steps, never later ones.
@@ -72,20 +72,20 @@ Step number `k` reveals `c_k`, with propose = 1, soft = 2, cert = 3, next_j = 4 
 The slot's leaf commits to both:
 
 ```
-fl_i[j]   = H("HSfl" || enc64(i) || enc8(j) || fr_i[j])   j in {Late, Redo, Down}
-f1_i      = H("HSf1" || enc64(i) || fl_i[Redo] || fl_i[Down])
-fr_root_i = H("HSf2" || enc64(i) || fl_i[Late] || f1_i)
-leaf_i    = H("HSsl" || enc64(i) || c_0 || fr_root_i)
+fl_i[j]   = H("HSfl" || I || enc64(i) || enc8(j) || fr_i[j])   j in {Late, Redo, Down}
+f1_i      = H("HSf1" || I || enc64(i) || fl_i[Redo] || fl_i[Down])
+fr_root_i = H("HSf2" || I || enc64(i) || fl_i[Late] || f1_i)
+leaf_i    = H("HSsl" || I || enc64(i) || c_0 || fr_root_i)
 ```
 
-Internal nodes at level `lvl` (`1..d`) and index `pos` hash `H("HSnd" || enc8(lvl) || enc64(pos) || left || right)`. Full domain-separator table and security proof sketches are in [SECURITY.md](./SECURITY.md).
+Internal nodes at level `lvl` (`1..d`) and index `pos` hash `H("HSnd" || I || enc8(lvl) || enc64(pos) || left || right)`. Full domain-separator table and formal security proofs are in [SECURITY.md](./SECURITY.md).
 
 Next-steps beyond 35 are unreachable in practice (2^36 x 2 s is over 4,000 years) and can be declared invalid.
 
 *Alternatives considered:*
 
 - **Hybrid (independent `propose`/`soft`/`cert` + chain for `next_0..next_35`).** Placing `propose`, `soft`, and `cert` as three independent leaves at depth 2 of the slot eliminates `next`-to-normal cross-step leakage (both in-flight and across pool reuse) for +32 bytes on normal votes and stored certs (832 bytes at depth 23) and ~12% more keygen work (~56 vs 50 hashes/slot). Not chosen as the default because it adds a third in-slot structure and costs 32 bytes on every normal vote/cert for a leak that `step <= cert` already makes negligible.
-- **Full 42-leaf mini-tree (rejected).** Removes all cross-step leakage, but each leaf needs a PRF call, a leaf hash, and ~1 internal hash (~126 hashes/slot, ~2.5x keygen) and 6 in-slot siblings (+160 bytes on every normal vote and stored cert, 960 bytes at depth 23).
+- **Full 42-leaf mini-tree (rejected).** Removes all cross-step leakage, but each leaf needs a secret-derivation hash, a leaf hash, and ~1 internal hash (~126 hashes/slot, ~2.5x keygen) and 6 in-slot siblings (+160 bytes on every normal vote and stored cert, 960 bytes at depth 23).
 
 ### 4.3 Slot indexing: rounds and periods
 
@@ -126,7 +126,7 @@ The verifier:
 
 1. computes the slot index from (r, p) and the voter's address;
 2. recomputes `leaf_i` from the revealed value and checks the path against the registered root;
-3. computes `out = H("HSso" || value || address || Q || enc64(r) || enc64(p) || enc8(s))`, where `Q` is the seed from round r - 2. The address is included for the same reason go-algorand hashes it into the VRF output: two accounts that register the same root must not be selected together;
+3. computes `out = H("HSso" || value || address || Q || enc64(r) || enc64(p) || enc8(s))`, where `Q` is the seed from round r - 2 (the root itself is also bound to `address`, so accounts cannot share a Merkle root);
 4. runs the existing stake-weighted sortition on `out`. For the `propose` step with weight `w >= 1`, proposal tie-breaking computes `min_{iter=1..w} H("HStb" || value || address || Q || enc64(r) || enc64(p) || enc8(s) || enc64(iter))` — domain-separated from `out`, matching `Credential.lowestOutput` in go-algorand so tie-breaking is not biased by selection.
 
 Leaf, chain and internal-node hashes use distinct 4-byte `HS*` domain separators with fixed-length encodings ([SECURITY.md](./SECURITY.md)).
@@ -203,7 +203,7 @@ For Balanced across lifetimes: ~8 s at `R = 100k`, ~130 s at `R = 3M`, ~17.5 min
 
 ## 8. Open questions
 
-1. Formal mapping onto the iVRF security definitions: initial formalization (syntax, domain separation, uniqueness/pseudorandomness games, and ROM/QROM proof sketches) is in [SECURITY.md](./SECURITY.md); full QROM proof tightening, multi-user adaptive corruption, and seed-chain composition remain.
+1. Formal mapping onto the iVRF security definitions: syntax, domain separation, completeness, malicious-key uniqueness, and multi-user adaptive-corruption ROM pseudorandomness are formalized in [SECURITY.md](./SECURITY.md); a self-contained QROM proof and seed-chain composition remain.
 2. Transition: running ECVRF and the hash scheme side by side across a protocol upgrade.
 
 ## 9. References
