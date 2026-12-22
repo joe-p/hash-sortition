@@ -75,12 +75,6 @@ type hsBundle struct {
 	EquivocationVotes []hsEqVoteAuth `codec:"eqv"`
 }
 
-type hsBlockCert struct {
-	_struct     struct{} `codec:""`
-	Block       msgp.Raw `codec:"block"`
-	Certificate hsBundle `codec:"cert"`
-}
-
 func randBytes(n int) []byte {
 	b := make([]byte, n)
 	if _, err := rand.Read(b); err != nil {
@@ -243,7 +237,10 @@ func TestHashSortitionSizes(t *testing.T) {
 	}
 
 	t.Logf("== block + certificate response (rpcs.EncodedBlockCert) ==")
-	// A block whose payset is MaxTxnBytesPerBlock long; the header adds little.
+	// A block whose payset is MaxTxnBytesPerBlock long. Using an empty
+	// bookkeeping.Block omits populated block-header fields and the
+	// PreEncodedBlockCert/TS envelope overhead (a few hundred bytes, negligible
+	// relative to the >3.6 MiB headroom under 10 MiB).
 	var blk bookkeeping.Block
 	blkBytes := len(protocol.Encode(&blk)) + proto.MaxTxnBytesPerBlock
 	t.Logf("block upper estimate: %s (MaxTxnBytesPerBlock %d + empty block %d)", mib(blkBytes), proto.MaxTxnBytesPerBlock, len(protocol.Encode(&blk)))

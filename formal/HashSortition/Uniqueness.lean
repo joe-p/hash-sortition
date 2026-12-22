@@ -520,8 +520,8 @@ theorem corollary1_tiebreak_uniqueness
 
 /-- **Corollary 1c (`SeedOut` Uniqueness):** Two accepted period-0 openings
 yielding different seed inputs `SeedOut` yield an explicit collision in `H`.
-Only `verifyOpening` is assumed, matching `verifyProposer`, which checks the
-opening without recomputing `HSso`. -/
+Only `verifyOpening` is assumed (which is strictly stronger than assuming full
+`verify`), so uniqueness of `SeedOut` holds from the opening check alone. -/
 theorem corollary1_seedOut_uniqueness
     (cfg : Params) (H : HashFn) (pk : PubKey) (idx : Index) (Q : Seed)
     (π₁ π₂ : Proof)

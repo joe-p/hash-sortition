@@ -325,7 +325,7 @@ theorem chainPos_toUInt8_faithful {k : Nat} (hk : k ≤ chainLen) :
 
 /-! ### In-Slot Hash Chain and Fast-Recovery Commitment (`SECURITY.md` §2.2) -/
 
-/-- Single hash-chain step `c_k = H("HSch" || I || enc64(i) || enc8(k) || c_{k+1})`. -/
+/-- Single hash-chain step `c_k = H("HSch" || I || enc64(r_fv) || enc64(i) || enc8(k) || c_{k+1})`. -/
 def chainStep (H : HashFn) (I : Address) (fv i : UInt64) (k : Nat) (cNext : Digest) : Digest :=
   H (msgHSch I fv i (UInt8.ofNat k) cNext)
 
@@ -347,7 +347,7 @@ theorem chainIter_add (H : HashFn) (I : Address) (fv i : UInt64)
     rw [Nat.succ_add, chainIter, chainIter, hsub]
     exact ih (curIdx - 1) (chainStep H I fv i (curIdx - 1) c)
 
-/-- Slot `i` chain top `c_{i, N} = H("HScp" || K || I || enc64(i))`. -/
+/-- Slot `i` chain top `c_{i, N} = H("HScp" || K || I || enc64(r_fv) || enc64(i))`. -/
 def chainTop (H : HashFn) (K : MasterKey) (I : Address) (fv i : UInt64) : Digest :=
   H (msgHScp K I fv i)
 
@@ -359,7 +359,7 @@ def chainVal (H : HashFn) (K : MasterKey) (I : Address) (fv i : UInt64) (k : Nat
 def chainRoot (H : HashFn) (K : MasterKey) (I : Address) (fv i : UInt64) : Digest :=
   chainVal H K I fv i 0
 
-/-- Slot `i` fast-recovery secret `fr_i[j] = H("HSfp" || K || I || enc64(i) || enc8(j))`. -/
+/-- Slot `i` fast-recovery secret `fr_i[j] = H("HSfp" || K || I || enc64(r_fv) || enc64(i) || enc8(j))`. -/
 def frSecret (H : HashFn) (K : MasterKey) (I : Address) (fv i : UInt64) (j : FRStep) : Digest :=
   H (msgHSfp K I fv i j.toUInt8)
 
