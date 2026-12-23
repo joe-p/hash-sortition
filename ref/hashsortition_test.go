@@ -4,9 +4,11 @@ import (
 	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -116,6 +118,40 @@ func TestParamsValidate(t *testing.T) {
 	tr, err := p.Derive(0, 1<<62-1)
 	if err != nil || tr.D != 63 || tr.R*p.P+tr.M != 1<<63 {
 		t.Errorf("Derive at R_max = 2^62: %+v, %v", tr, err)
+	}
+}
+
+// Params.Validate admits parameter sets whose trees cannot be held in memory
+// (d = 63 here); KeyGen reports ErrTreeSize instead of panicking while making
+// the levels.
+func TestKeyGenRejectsHugeTree(t *testing.T) {
+	huge := Scheme{Params{P: 1, Rho: 1, MMin: 1, RMax: 1 << 62}, sha}
+	if _, err := huge.KeyGen(ramp(1), ramp(2), 0, 1<<62-1); !errors.Is(err, ErrTreeSize) {
+		t.Fatalf("KeyGen at d = 63: err = %v, want ErrTreeSize", err)
+	}
+}
+
+// KeyGen is deterministic across the worker counts of parallel: 2048 leaves
+// crosses its 1024-leaf threshold, so GOMAXPROCS(8) hashes levels concurrently.
+func TestKeyGenParallelDeterminism(t *testing.T) {
+	s := Scheme{Params{P: 2, Rho: 6, MMin: 4, RMax: 1024}, sha}
+	k, addr := ramp(1), ramp(2)
+	saved := runtime.GOMAXPROCS(0)
+	defer runtime.GOMAXPROCS(saved)
+	var root [2]Digest
+	for i, procs := range []int{1, 8} {
+		runtime.GOMAXPROCS(procs)
+		sk, err := s.KeyGen(k, addr, 0, 599)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := uint64(1) << sk.tree.D; n < 1024 {
+			t.Fatalf("%d leaves does not cross the parallel threshold", n)
+		}
+		root[i] = sk.Pub.Root
+	}
+	if root[0] != root[1] {
+		t.Fatalf("roots differ between GOMAXPROCS=1 and 8: %x vs %x", root[0], root[1])
 	}
 }
 

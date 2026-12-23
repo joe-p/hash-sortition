@@ -61,7 +61,14 @@ var (
 	ErrKeyRange = errors.New("hashsortition: key validity range is not well-formed")
 	ErrRound    = errors.New("hashsortition: round outside key validity range")
 	ErrStep     = errors.New("hashsortition: invalid step")
+	ErrTreeSize = errors.New("hashsortition: tree is too large to build in memory")
 )
+
+// maxKeyGenDepth is the largest tree depth KeyGen will build. Params.Validate
+// allows d up to 63, but KeyGen keeps the whole tree in memory: 2^d leaves plus
+// 2^d - 1 internal nodes of 32 bytes each, so even d = 30 needs 64 GiB. Depths
+// above maxKeyGenDepth are far beyond the recommended d <= 26 for R_max = 2^24.
+const maxKeyGenDepth = 30
 
 // ValidStep reports whether s is in {0..38, 253, 254, 255}.
 func ValidStep(s uint8) bool { return s < ChainLen || s >= StepLate }
@@ -196,10 +203,14 @@ type SecretKey struct {
 
 // KeyGen builds the key for account addr over rounds [fv, lv] from master seed
 // k. The caller must supply a fresh, uniformly random k for every registration.
+// It returns ErrTreeSize when the derived tree depth exceeds maxKeyGenDepth.
 func (s Scheme) KeyGen(k, addr Digest, fv, lv uint64) (*SecretKey, error) {
 	t, err := s.Derive(fv, lv)
 	if err != nil {
 		return nil, err
+	}
+	if t.D > maxKeyGenDepth {
+		return nil, ErrTreeSize
 	}
 	n := uint64(1) << t.D
 	levels := make([][]Digest, t.D+1)

@@ -8,7 +8,7 @@ Each participant replaces its VRF selection key with a Merkle root over pre-gene
 
 This is an instance of an **indexed VRF (iVRF)**, introduced by Esgin et al. (AsiaCCS 2023) for exactly this setting. That paper should be the formal starting point; this document works through how the idea fits Algorand's round, period and step structure, where periods are unbounded.
 
-Recommended parameters: protocol constants `P = 2` fixed slots per round, main-to-pool ratio `ρ = 6`, and pool floor `M_min = 2^18`, with `R` derived from the key registration's validity range and `M` filled up to the next power of two. For the recommended 3,000,000-round key validity, that gives a full depth-23 tree of 2^23 (~8.39 million) leaves (~2.39 million pool slots), about two minutes of key generation on one core, a credential of roughly 0.8 KB, and no new key registration fields.
+Recommended parameters: protocol constants `P = 2` fixed slots per round, main-to-pool ratio `ρ = 6`, and pool floor `M_min = 2^18`, with `R` derived from the key registration's validity range. The leaf count `R x P + M_base` is rounded up to a power of two `2^d`, and `M = 2^d - R x P` is the number of pool slots that remain (section 4.3). For the recommended 3,000,000-round key validity, that gives a full depth-23 tree of 2^23 (~8.39 million) leaves (~2.39 million pool slots), about two minutes of key generation on one core, a credential of roughly 0.8 KB, and no new key registration fields.
 
 ## 2. Motivation
 
