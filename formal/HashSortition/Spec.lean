@@ -74,7 +74,7 @@ theorem mem_allSteps (s : Step) : s ∈ allSteps := by
     right
     exact ⟨j, List.mem_finRange j, rfl⟩
 
-/-! ### Unbalanced 42-Leaf In-Slot Tree Geometry (`SECURITY.md` §2.2)
+/-! ### Unbalanced 42-Leaf In-Slot Tree Geometry (`SECURITY.md` §2.1)
 
 Root `leaf_i` sits at `(lvl = 0, pos = 0)`. Left child of `(lvl, pos)` is
 `(lvl + 1, 2 * pos)`; right child is `(lvl + 1, 2 * pos + 1)`.

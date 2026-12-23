@@ -3,7 +3,7 @@
 **Status:** formalization draft, unreviewed. Companion to [SPEC.md](./SPEC.md). By part:
 
 - **Machine-checked (Lean 4, Section 6.1):** encodings and domain separation, completeness (Proposition 1), malicious-key uniqueness (Theorem 1, Corollary 1), pool isolation (Lemma 2).
-- **Complete in prose, not mechanized:** ROM pseudorandomness (Theorem 2) and single-challenge QROM pseudorandomness (Lemma 1, Theorem 3).
+- **Complete in prose, not mechanized:** ROM pseudorandomness (Theorem 2), single-challenge QROM pseudorandomness (Lemma 1, Theorem 3), and the ROM half of seed-chain composition (Theorem 4).
 - **Proof sketches:** the QROM multi-challenge bound (Corollary 2), the QROM extension to repeated key identities, and the QROM half of seed-chain composition (Theorem 4).
 - **Not established here:** preservation of Algorand's consensus-level guarantees (Section 4.3).
 

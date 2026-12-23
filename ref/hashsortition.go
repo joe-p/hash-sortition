@@ -21,7 +21,7 @@ type Digest = [32]byte
 // HashFn is H : {0,1}* -> {0,1}^256.
 type HashFn func([]byte) Digest
 
-// In-slot tree and step-set constants (SECURITY.md 2.2).
+// In-slot tree and step-set constants (SECURITY.md 1.1, 2.1).
 const (
 	NumSteps        = 42 // total valid steps per slot (0..38, 253..255)
 	NumOrderedSteps = 39 // non-fast-recovery steps (Propose, Soft, Cert, Next_0..35)

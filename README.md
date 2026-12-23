@@ -4,7 +4,7 @@
 
 A post-quantum, hash-only replacement for Algorand's ECVRF sortition based on an **indexed VRF (iVRF)** (Esgin et al., AsiaCCS 2023). Each participant replaces its 32-byte VRF selection key with a 32-byte Merkle root over pre-generated per-slot secrets derived from a single 32-byte master seed using SHA-512/256. To claim committee selection, the participant reveals the step secret and its Merkle authentication path; the secret is hashed with the round seed to produce the sortition output.
 
-No elliptic-curve arithmetic, lattice assumptions, or zero-knowledge proofs, are required.
+No elliptic-curve arithmetic, lattice assumptions, or zero-knowledge proofs are required.
 
 ## Comparison with VRF Schemes
 
@@ -16,9 +16,9 @@ No elliptic-curve arithmetic, lattice assumptions, or zero-knowledge proofs, are
 | **BMR26 Baseline** (ZKB++ + Unruh, Cat. 1) | Yes (NTRU + Sym) | Stateless | 1,170 B | 150.8 MB | 6.46 s | 4.69 s | Proven composable (Quantum AC / QROM); unbiasable under malicious keys |
 | **BMR26 + VOLEitH** (FAEST v2, Cat. 1) | Conjectured | Stateless | 1,170 B | 2.7 MB | 0.74 s | 0.40 s | Classical ROM only; adaptive QROM soundness open |
 | **BMR26 Registered-Key** (ZKB++ / VOLEitH, Cat. 1) | Yes / Conjectured | Stateless (1× on-chain reg) | 1,170 B + `C` | 8.7 MB / 43 KB | 230 ms (ZKB++) | 136 ms (ZKB++) | Composable registry proof (and VOLEitH QROM proof) open |
-| **Hash Sortition** (this repo, iVRF / SHA-512/256) | Yes (Hash only) | Indexed / finite-lifetime (key rotation; stateless eval) | 32 B | 832 B (d=23; 704–1,152 B; 32 B out) | ~14 µs (or ~14–40 ms w/ 256 KB cache)* | ~3–12 µs | Malicious-key CR uniqueness (Lean 4); game-based MU-PR (ROM & 1-chal QROM); seed-chain comp. (ROM; QROM sketch); full UC/consensus proof open |
+| **Hash Sortition** (this repo, iVRF / SHA-512/256) | Yes (Hash only) | Indexed / finite-lifetime (key rotation; stateless eval) | 32 B | 832 B (d=23; 704–1,152 B; 32 B out) | ~14–40 µs (or ~14–40 ms w/ ~512 KiB cache)* | ~3–12 µs | Malicious-key CR uniqueness (Lean 4); game-based MU-PR (ROM & 1-chal QROM); seed-chain comp. (ROM; QROM sketch); full UC/consensus proof open |
 
-\* **Hash Sortition proving cache (per local validator key, `d = 23` / `R = 3M` rounds):** Only the node holding a key's secret caches tree data (other participants only publish a 32 B root on-chain, and verification is always ~3–12 µs with zero cache). Storing the full outer tree (\~512 MiB/key) gives \~14 µs proving (rebuilding 1 slot = 125 hashes); storing only a 256 KiB cache of 1,024-leaf subtree roots rebuilds that leaf's 1,024-leaf subtree on demand (\~129k hashes ≈ 14 ms on arm64, \~40 ms on Xeon). In normal sequential rounds, keeping the active 1,024-leaf subtree in RAM (\~64 KiB/key) amortizes that rebuild over 512 rounds, and checking selection without building a proof is 2 hashes (< 1 µs). One-time key generation at `R = 3M` takes \~18 s on 8 arm64 cores (~5.5 min on 1 Xeon core).
+\* **Hash Sortition proving cache (per local validator key, `d = 23` / `R = 3M` rounds):** Only the node holding a key's secret caches tree data (other participants only publish a 32 B root on-chain, and verification is always ~3–12 µs with zero cache). Storing the full outer tree (\~512 MiB/key) gives \~14–40 µs proving (rebuilding 1 slot = 125 hashes: \~14 µs on arm64, \~40 µs on Xeon); storing only the \~512 KiB upper tree above 1,024-leaf subtrees (16,383 nodes × 32 B = 512 KiB − 32 B, covering the 8,192 subtree roots and 8,191 upper internal nodes) reads the top 13 siblings directly and rebuilds that leaf's 1,024-leaf subtree on demand (\~129k hashes ≈ 14 ms on arm64, \~40 ms on Xeon). In normal sequential rounds, keeping the active 1,024-leaf subtree in RAM (\~64 KiB/key) amortizes that rebuild over 512 rounds, and checking selection without building a proof is 2 hashes (< 1 µs). One-time key generation at `R = 3M` takes \~18 s on 8 arm64 cores (~5.5 min on 1 Xeon core).
 
 ## Repository Layout
 
