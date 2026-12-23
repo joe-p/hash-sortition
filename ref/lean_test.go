@@ -58,7 +58,7 @@ func TestAgainstLean(t *testing.T) {
 	var y Digest
 	var cred []byte
 	var val Digest
-	cases, lines := 0, 0
+	cases, verifies, lines := 0, 0, 0
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		lines++
@@ -97,6 +97,7 @@ func TestAgainstLean(t *testing.T) {
 			got = hex.EncodeToString(d[:])
 		case "verify":
 			got = fmt.Sprint(s.Verify(sk.Pub, r, p, step, q, y, cred))
+			verifies++
 		default:
 			t.Fatalf("line %d: unknown key %q", lines, key)
 		}
@@ -104,7 +105,13 @@ func TestAgainstLean(t *testing.T) {
 			t.Errorf("line %d (%d,%d,%d) %s:\n got  %s\n lean %s", lines, r, p, step, key, got, want)
 		}
 	}
+	if err := sc.Err(); err != nil {
+		t.Fatal(err)
+	}
 	if cases != 10 {
 		t.Fatalf("expected 10 cases from Lean, read %d", cases)
+	}
+	if verifies != 10 {
+		t.Fatalf("expected 10 verify lines from Lean, read %d", verifies)
 	}
 }
