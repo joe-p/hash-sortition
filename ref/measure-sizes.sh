@@ -7,8 +7,9 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 sub="$here/../go-algorand"
-work="$(mktemp -d)/go-algorand"
-trap 'git -C "$sub" worktree remove --force "$work" 2>/dev/null || true' EXIT
+tmp="$(mktemp -d)"
+work="$tmp/go-algorand"
+trap 'git -C "$sub" worktree remove --force "$work" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 
 git -C "$sub" worktree add --quiet --detach "$work" HEAD
 cp "$here/_go-algorand/agreement/hashsortition_size_test.go" "$work/agreement/"

@@ -225,6 +225,23 @@ func TestCompletenessAndRejection(t *testing.T) {
 				reject("credential under another step", small.Verify(pk, r, p, s2, q, y, cred))
 			}
 		}
+
+		// VerifyOpening must never return an unverified val on root mismatch.
+		badRoot := pk
+		badRoot.Root[0] ^= 1
+		if v, ok := small.VerifyOpening(badRoot, r, p, step, cred); ok || v != (Digest{}) {
+			t.Errorf("step %d: VerifyOpening with flipped root = (%x, %v), want (zero, false)", step, v, ok)
+		}
+		badSib := append([]byte(nil), cred...)
+		badSib[len(badSib)-1] ^= 1
+		if v, ok := small.VerifyOpening(pk, r, p, step, badSib); ok || v != (Digest{}) {
+			t.Errorf("step %d: VerifyOpening with tampered sibling = (%x, %v), want (zero, false)", step, v, ok)
+		}
+		badVal := append([]byte(nil), cred...)
+		badVal[0] ^= 1
+		if v, ok := small.VerifyOpening(pk, r, p, step, badVal); ok || v != (Digest{}) {
+			t.Errorf("step %d: VerifyOpening with tampered val = (%x, %v), want (zero, false)", step, v, ok)
+		}
 	}
 
 	// Steps 39..252 are invalid for both evaluation and verification.

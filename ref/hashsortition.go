@@ -383,7 +383,10 @@ func (s Scheme) VerifyOpening(pk PublicKey, r, p uint64, step uint8, cred []byte
 		}
 		cur = pos
 	}
-	return val, h == pk.Root
+	if h != pk.Root {
+		return Digest{}, false
+	}
+	return val, true
 }
 
 // Verify checks that y is the sortition output for (r, p, step) under seed q.

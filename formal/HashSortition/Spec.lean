@@ -286,7 +286,7 @@ theorem mapLeafIndex_lt_numLeaves (cfg : Params) (H : HashFn) (pk : PubKey)
 
 /-! ### Lossless integer encodings
 
-For a well-formed key, `d ≤ 64`, so the leaf index, every ancestor position,
+For a well-formed key, `d ≤ 63`, so the leaf index, every ancestor position,
 and every tree level fit their `enc64` / `enc8` fields without wrapping. The
 `UInt64.ofNat` / `UInt8.ofNat` conversions used below are therefore faithful. -/
 
