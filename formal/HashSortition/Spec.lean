@@ -4,14 +4,16 @@ import HashSortition.Domain
 # Hash-Based Sortition iVRF Specification (`SECURITY.md` §§1–2)
 
 Formalizes the public parameters, tree sizing `(R, M_base, d, M)`, valid step
-set `S`, deterministic slot mapping `Map`, `KeyGen`, `Eval`, `TieBreak`,
+set `S` (42 steps), unbalanced 42-leaf in-slot mini-tree (zero cross-step
+leakage), deterministic slot mapping `Map`, `KeyGen`, `Eval`, `TieBreak`,
 `SeedOut`, `VerifyOpening`, and `Verify`, parameterized over an arbitrary hash
 function `H : Bytes → Digest`.
 
-Trusted boundary: `Step`, `InSlotSib`, and `Proof` are typed structures. The
-step set (bytes `39..252` are not representable), the in-slot sibling shape,
-and 32-byte field widths are enforced by the types, so the theorems are about
-structured proofs; the byte-level wire parser of `SPEC.md` §4.5 is not modelled.
+Trusted boundary: `Step` and `Proof` are typed structures. The step set
+(bytes `39..252` are not representable) and 32-byte field widths are enforced
+by the types, while sibling list lengths (`inSib.length = s.inDepth`,
+`path.length = d`) are checked explicitly in `verifyOpening`; the byte-level
+wire parser of `SPEC.md` §4.5 is not modelled.
 -/
 
 namespace HashSortition
@@ -19,67 +21,217 @@ namespace HashSortition
 /-- Arbitrary cryptographic hash function `H : {0,1}* → {0,1}^256`. -/
 abbrev HashFn := Bytes → Digest
 
-/-- Ordered chain length `N = 39` (`Propose`, `Soft`, `Cert`, `Next_0..Next_35`). -/
-def chainLen : Nat := 39
-
-/-- Fast-recovery steps `F = {Late (253), Redo (254), Down (255)}`. -/
-inductive FRStep where
+/-- Valid protocol step set `S = {0..38} ∪ {253, 254, 255}` (42 steps). -/
+inductive Step where
+  | propose
+  | soft
+  | cert
+  | next (j : Fin 36)
   | late
   | redo
   | down
   deriving DecidableEq, Repr
 
-def FRStep.toUInt8 : FRStep → UInt8
-  | .late => 253
-  | .redo => 254
-  | .down => 255
-
-/-- Valid protocol step set `S = {0..38} ∪ {253, 254, 255}`. -/
-inductive Step where
-  | ord (s : Fin 39)
-  | fr  (j : FRStep)
-  deriving DecidableEq, Repr
-
-def Step.propose : Step := .ord ⟨0, by omega⟩
-def Step.soft    : Step := .ord ⟨1, by omega⟩
-def Step.cert    : Step := .ord ⟨2, by omega⟩
-
+/-- Canonical 1-byte wire value for every valid step. -/
 def Step.toUInt8 : Step → UInt8
-  | .ord s => UInt8.ofNat s.val
-  | .fr  j => j.toUInt8
-
-/-- In-slot position `τ`. -/
-inductive SlotPos where
-  | ord (k : Nat) (hk1 : 1 ≤ k) (hkN : k ≤ chainLen)
-  | fr  (j : FRStep)
-  deriving DecidableEq, Repr
+  | .propose => 0
+  | .soft    => 1
+  | .cert    => 2
+  | .next j  => UInt8.ofNat (3 + j.val)
+  | .late    => 253
+  | .redo    => 254
+  | .down    => 255
 
 /-- The one-byte step encoding is injective: distinct steps hash distinct bytes. -/
 theorem Step.toUInt8_injective {s t : Step} (h : s.toUInt8 = t.toUInt8) : s = t := by
   have hn := congrArg UInt8.toNat h
-  cases s with
-  | ord a =>
-    cases t with
-    | ord b =>
-      simp only [Step.toUInt8, UInt8.toNat_ofNat'] at hn
-      have ha := a.isLt; have hb := b.isLt
-      have : a.val = b.val := by omega
-      rw [Fin.ext this]
-    | fr j =>
-      have ha := a.isLt
-      cases j <;> simp only [Step.toUInt8, FRStep.toUInt8, UInt8.toNat_ofNat'] at hn <;>
-        (exfalso; revert hn; decide +revert)
-  | fr i =>
-    cases t with
-    | ord b =>
-      have hb := b.isLt
-      cases i <;> simp only [Step.toUInt8, FRStep.toUInt8, UInt8.toNat_ofNat'] at hn <;>
-        (exfalso; revert hn; decide +revert)
-    | fr j => cases i <;> cases j <;> first | rfl | (exfalso; revert hn; decide)
+  cases s <;> cases t <;>
+    simp [Step.toUInt8] at hn
+  all_goals first
+    | rfl
+    | (rename_i a b; have := a.isLt; have := b.isLt; exact congrArg Step.next (Fin.ext (by omega)))
+    | (rename_i a; have := a.isLt; exfalso; omega)
 
-def stepToSlotPos : Step → SlotPos
-  | .ord s => .ord (s.val + 1) (by omega) (by unfold chainLen; omega)
-  | .fr  j => .fr j
+/-- Enumeration of all 42 valid steps. -/
+def allSteps : List Step :=
+  [.propose, .soft, .cert, .late, .redo, .down] ++
+    (List.finRange 36).map Step.next
+
+theorem allSteps_length : allSteps.length = 42 := by decide
+
+theorem allSteps_nodup : allSteps.Nodup := by decide
+
+theorem mem_allSteps (s : Step) : s ∈ allSteps := by
+  cases s with
+  | propose => decide
+  | soft    => decide
+  | cert    => decide
+  | late    => decide
+  | redo    => decide
+  | down    => decide
+  | next j  =>
+    simp only [allSteps, List.mem_append, List.mem_map]
+    right
+    exact ⟨j, List.mem_finRange j, rfl⟩
+
+/-! ### Unbalanced 42-Leaf In-Slot Tree Geometry (`SECURITY.md` §2.2)
+
+Root `leaf_i` sits at `(lvl = 0, pos = 0)`. Left child of `(lvl, pos)` is
+`(lvl + 1, 2 * pos)`; right child is `(lvl + 1, 2 * pos + 1)`.
+The 42 leaves (`3 + 1 + 2 + 4 + 32 = 42`, 41 internal nodes, zero dummy leaves)
+sit at depths `2, 4, 5, 6, 9`:
+- `Propose (0)`   → `(2, 0)`   (`00`)
+- `Soft (1)`      → `(2, 1)`   (`01`)
+- `Cert (2)`      → `(2, 2)`   (`10`)
+- `Late (253)`    → `(4, 12)`  (`1100`)
+- `Redo (254)`    → `(5, 26)`  (`11010`)
+- `Down (255)`    → `(5, 27)`  (`11011`)
+- `Next_0..3`     → `(6, 56 + j)`         (`1110` ‖ 2-bit `j`)
+- `Next_4..35`    → `(9, 480 + (j - 4))`  (`1111` ‖ 5-bit `j - 4`) -/
+
+/-- In-slot tree depth of step `s` (`∈ {2, 4, 5, 6, 9}`). -/
+def stepInDepth : Step → Nat
+  | .propose => 2
+  | .soft    => 2
+  | .cert    => 2
+  | .late    => 4
+  | .redo    => 5
+  | .down    => 5
+  | .next j  => if j.val < 4 then 6 else 9
+
+/-- In-slot tree position of step `s` at level `stepInDepth s`. -/
+def stepInPos : Step → Nat
+  | .propose => 0
+  | .soft    => 1
+  | .cert    => 2
+  | .late    => 12
+  | .redo    => 26
+  | .down    => 27
+  | .next j  => if j.val < 4 then 56 + j.val else 480 + (j.val - 4)
+
+abbrev Step.inDepth := stepInDepth
+abbrev Step.inPos   := stepInPos
+
+/-- The unique step placed at leaf `(lvl, pos)` of the unbalanced 42-leaf
+in-slot tree, or `none` if `(lvl, pos)` is an internal node (or out of tree). -/
+def leafAt? (lvl pos : Nat) : Option Step :=
+  match lvl, pos with
+  | 2, 0  => some .propose
+  | 2, 1  => some .soft
+  | 2, 2  => some .cert
+  | 4, 12 => some .late
+  | 5, 26 => some .redo
+  | 5, 27 => some .down
+  | 6, p  => if h : 56 ≤ p ∧ p < 60 then some (.next ⟨p - 56, by omega⟩) else none
+  | 9, p  => if h : 480 ≤ p ∧ p < 512 then some (.next ⟨p - 480 + 4, by omega⟩) else none
+  | _, _  => none
+
+theorem stepInDepth_le_9 (s : Step) : stepInDepth s ≤ 9 := by
+  cases s with
+  | next j => simp only [stepInDepth]; split <;> omega
+  | _ => decide
+
+theorem stepInDepth_ge_2 (s : Step) : 2 ≤ stepInDepth s := by
+  cases s with
+  | next j => simp only [stepInDepth]; split <;> omega
+  | _ => decide
+
+theorem stepInPos_lt_two_pow_depth (s : Step) : stepInPos s < 2 ^ stepInDepth s := by
+  cases s with
+  | next j =>
+    have hj := j.isLt
+    simp only [stepInPos, stepInDepth]
+    split <;> omega
+  | _ => decide
+
+/-- Every parent position `pos / 2` in the in-slot tree is `< 256` (fits in `UInt8`). -/
+theorem stepInPos_div_two_lt_256 (s : Step) : stepInPos s / 2 < 256 := by
+  cases s with
+  | next j =>
+    have hj := j.isLt
+    simp only [stepInPos]
+    split <;> omega
+  | _ => decide
+
+/-- Every ancestor position `stepInPos s / 2^k` (`k ≥ 1`) fits strictly in `UInt8`. -/
+theorem inSlot_parentPos_lt_256 (s : Step) {k : Nat} (hk : 1 ≤ k) :
+    stepInPos s / 2 ^ k < 256 := by
+  have h1 : 2 ^ 1 ≤ 2 ^ k := Nat.pow_le_pow_right (by omega) hk
+  have h2 : stepInPos s / 2 ^ k ≤ stepInPos s / 2 := Nat.div_le_div_left h1 (by omega)
+  exact Nat.lt_of_le_of_lt h2 (stepInPos_div_two_lt_256 s)
+
+/-- Every internal node position in the in-slot tree encodes losslessly in `enc8`. -/
+theorem inSlot_parentPos_faithful (s : Step) {k : Nat} (hk : 1 ≤ k) :
+    (UInt8.ofNat (stepInPos s / 2 ^ k)).toNat = stepInPos s / 2 ^ k := by
+  rw [UInt8.toNat_ofNat']
+  exact Nat.mod_eq_of_lt (inSlot_parentPos_lt_256 s hk)
+
+/-- Every internal node level (`0..8`) in the in-slot tree encodes losslessly in `enc8`. -/
+theorem inSlot_level_faithful (s : Step) {k : Nat} (hk : 1 ≤ k) (hle : k ≤ stepInDepth s) :
+    (UInt8.ofNat (stepInDepth s - k)).toNat = stepInDepth s - k := by
+  have hd := stepInDepth_le_9 s
+  rw [UInt8.toNat_ofNat']
+  omega
+
+/-- `leafAt?` recovers every step `s` at its assigned `(inDepth, inPos)`. -/
+theorem leafAt?_step (s : Step) : leafAt? (stepInDepth s) (stepInPos s) = some s := by
+  cases s with
+  | next j =>
+    have hj := j.isLt
+    simp only [stepInDepth, stepInPos]
+    split
+    · rename_i hlt
+      simp only [leafAt?]
+      have hcond : 56 ≤ 56 + j.val ∧ 56 + j.val < 60 := by omega
+      simp only [hcond, and_self, ↓reduceDIte, Option.some.injEq, Step.next.injEq]
+      apply Fin.ext; dsimp only; omega
+    · rename_i hge
+      simp only [leafAt?]
+      have hcond : 480 ≤ 480 + (j.val - 4) ∧ 480 + (j.val - 4) < 512 := by omega
+      simp only [hcond, and_self, ↓reduceDIte, Option.some.injEq, Step.next.injEq]
+      apply Fin.ext; dsimp only; omega
+  | _ => rfl
+
+private theorem allSteps_ancestors_internal :
+    allSteps.all (fun s =>
+      (List.range (stepInDepth s)).all (fun k =>
+        decide (stepInDepth s - (k + 1) < 9) &&
+        (leafAt? (stepInDepth s - (k + 1)) (stepInPos s / 2 ^ (k + 1))).isNone)) = true := by
+  decide
+
+/-- Every proper ancestor `(inDepth - k, inPos / 2^k)` (`1 ≤ k ≤ inDepth`) of
+every valid step is a genuine internal node (`lvl < 9` and `leafAt? = none`). -/
+theorem ancestor_not_leaf (s : Step) {k : Nat} (hk : 1 ≤ k) (hle : k ≤ stepInDepth s) :
+    stepInDepth s - k < 9 ∧ leafAt? (stepInDepth s - k) (stepInPos s / 2 ^ k) = none := by
+  have hmem := mem_allSteps s
+  have hall := List.all_eq_true.mp allSteps_ancestors_internal s hmem
+  have hkm : k - 1 ∈ List.range (stepInDepth s) := List.mem_range.mpr (by omega)
+  have hcheck := List.all_eq_true.mp hall (k - 1) hkm
+  have hkEq : k - 1 + 1 = k := by omega
+  rw [hkEq, Bool.and_eq_true, decide_eq_true_eq, Option.isNone_iff_eq_none] at hcheck
+  exact hcheck
+
+/-- Prefix-free distinctness of all 42 `(inDepth, inPos)` leaves: no step leaf
+is an ancestor of (or equal in position to) another distinct step leaf. -/
+theorem step_inSlot_prefix_free {s₁ s₂ : Step} {k : Nat}
+    (hdepth : stepInDepth s₁ + k = stepInDepth s₂)
+    (hpos : stepInPos s₂ / 2 ^ k = stepInPos s₁) :
+    s₁ = s₂ ∧ k = 0 := by
+  cases k with
+  | zero =>
+    simp only [Nat.add_zero, Nat.pow_zero, Nat.div_one] at hdepth hpos
+    have h1 := leafAt?_step s₁
+    have h2 := leafAt?_step s₂
+    rw [hdepth, ← hpos] at h1
+    rw [h1] at h2
+    exact ⟨Option.some.inj h2, rfl⟩
+  | succ k' =>
+    have hanc := (ancestor_not_leaf s₂ (k := k' + 1) (by omega) (by omega)).2
+    have hd : stepInDepth s₂ - (k' + 1) = stepInDepth s₁ := by omega
+    rw [hd, hpos, leafAt?_step s₁] at hanc
+    cases hanc
+
+/-! ### Outer Merkle Tree Sizing (`SECURITY.md` §1.1) -/
 
 /-- Exact `⌈log₂(n)⌉` for positive `n` (with `ceilLog2 0 = 0`). -/
 def ceilLog2 (n : Nat) : Nat :=
@@ -249,17 +401,15 @@ def Index.ValidFor (pk : PubKey) (idx : Index) : Prop :=
 instance (pk : PubKey) (idx : Index) : Decidable (idx.ValidFor pk) :=
   inferInstanceAs (Decidable (_ ∧ _))
 
-/-- Deterministic leaf-index mapping `Map(pk, idx).1` (`SECURITY.md` §2.1). -/
+/-- Deterministic leaf-index mapping `Map(pk, r, p) → i` (`SECURITY.md` §2.1).
+Pool indices hash `pk.root` via `HSpl` so pool assignments are bound to the key
+registration. -/
 def mapLeafIndex (cfg : Params) (H : HashFn) (pk : PubKey) (r p : UInt64) : Nat :=
   let tp := deriveTreeParams cfg pk.r_fv pk.r_lv
   if p.toNat < cfg.P then
     (r.toNat - pk.r_fv.toNat) * cfg.P + p.toNat
   else
-    tp.R * cfg.P + (uint256 (H (msgHSpl pk.addr r p)) % tp.M)
-
-/-- Deterministic slot mapping `Map(pk, idx) → (i, τ)` (`SECURITY.md` §2.1). -/
-def mapSlot (cfg : Params) (H : HashFn) (pk : PubKey) (idx : Index) : Nat × SlotPos :=
-  (mapLeafIndex cfg H pk idx.r idx.p, stepToSlotPos idx.s)
+    tp.R * cfg.P + (uint256 (H (msgHSpl pk.root r p)) % tp.M)
 
 /-- Every valid index maps to a leaf index strictly below `2^d`. -/
 theorem mapLeafIndex_lt_numLeaves (cfg : Params) (H : HashFn) (pk : PubKey)
@@ -281,7 +431,7 @@ theorem mapLeafIndex_lt_numLeaves (cfg : Params) (H : HashFn) (pk : PubKey)
         _ = (r.toNat - pk.r_fv.toNat + 1) * cfg.P := by rw [Nat.succ_mul]
         _ ≤ (deriveTreeParams cfg pk.r_fv pk.r_lv).R * cfg.P := Nat.mul_le_mul_right cfg.P hsub
     omega
-  · have hmod := Nat.mod_lt (uint256 (H (msgHSpl pk.addr r p))) hMpos
+  · have hmod := Nat.mod_lt (uint256 (H (msgHSpl pk.root r p))) hMpos
     omega
 
 /-! ### Lossless integer encodings
@@ -308,7 +458,7 @@ theorem nodePos_toUInt64_faithful (cfg : Params) (H : HashFn) (pk : PubKey) {r p
   rw [UInt64.toNat_ofNat']
   exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hle h)
 
-/-- Every tree level `1..d` encodes losslessly in one byte. -/
+/-- Every outer tree level `1..d` encodes losslessly in one byte. -/
 theorem level_toUInt8_faithful (cfg : Params) (pk : PubKey) (hwf : pk.WellFormed cfg)
     {lvl : Nat} (hlvl : lvl ≤ (deriveTreeParams cfg pk.r_fv pk.r_lv).d) :
     (UInt8.ofNat lvl).toNat = lvl := by
@@ -316,69 +466,107 @@ theorem level_toUInt8_faithful (cfg : Params) (pk : PubKey) (hwf : pk.WellFormed
   rw [UInt8.toNat_ofNat']
   omega
 
-/-- Every chain position `0..N` encodes losslessly in one byte. -/
-theorem chainPos_toUInt8_faithful {k : Nat} (hk : k ≤ chainLen) :
-    (UInt8.ofNat k).toNat = k := by
-  unfold chainLen at hk
-  rw [UInt8.toNat_ofNat']
-  omega
+/-! ### Unbalanced 42-Leaf In-Slot Tree (`SECURITY.md` §2.2) -/
 
-/-! ### In-Slot Hash Chain and Fast-Recovery Commitment (`SECURITY.md` §2.2) -/
+/-- Per-step secret `val_{i, s} = H("HSsp" ‖ K ‖ I ‖ enc64(r_fv) ‖ enc64(i) ‖ enc8(s))`. -/
+def stepSecret (H : HashFn) (K : MasterKey) (I : Address) (fv i : UInt64) (s : Step) : Digest :=
+  H (msgHSsp K I fv i s.toUInt8)
 
-/-- Single hash-chain step `c_k = H("HSch" || I || enc64(r_fv) || enc64(i) || enc8(k) || c_{k+1})`. -/
-def chainStep (H : HashFn) (I : Address) (fv i : UInt64) (k : Nat) (cNext : Digest) : Digest :=
-  H (msgHSch I fv i (UInt8.ofNat k) cNext)
+/-- Per-step leaf hash `sl_{i, s} = H("HSsl" ‖ I ‖ enc64(r_fv) ‖ enc64(i) ‖ enc8(s) ‖ val_{i, s})`. -/
+def stepLeaf (H : HashFn) (K : MasterKey) (I : Address) (fv i : UInt64) (s : Step) : Digest :=
+  H (msgHSsl I fv i s.toUInt8 (stepSecret H K I fv i s))
 
-/-- Iteratively hash `steps` times down the chain starting at index `curIdx`:
-`chainIter curIdx c steps` hashes indices `curIdx - 1, curIdx - 2, ..., curIdx - steps`. -/
-def chainIter (H : HashFn) (I : Address) (fv i : UInt64) : (curIdx : Nat) → Digest → (steps : Nat) → Digest
-  | _, c, 0 => c
-  | curIdx, c, steps + 1 =>
-      chainIter H I fv i (curIdx - 1) (chainStep H I fv i (curIdx - 1) c) steps
+/-- Structural recursion helper computing node `(lvl, pos)` of the unbalanced
+42-leaf in-slot tree with `fuel = 9 - lvl`. -/
+def inSlotNodeAux (H : HashFn) (I : Address) (i : UInt64) (stepLf : Step → Digest) :
+    (fuel lvl pos : Nat) → Digest
+  | 0, lvl, pos =>
+      match leafAt? lvl pos with
+      | some s => stepLf s
+      | none   => stepLf .propose
+  | fuel + 1, lvl, pos =>
+      match leafAt? lvl pos with
+      | some s => stepLf s
+      | none   =>
+          H (msgHSin I i (UInt8.ofNat lvl) (UInt8.ofNat pos)
+              (inSlotNodeAux H I i stepLf fuel (lvl + 1) (2 * pos))
+              (inSlotNodeAux H I i stepLf fuel (lvl + 1) (2 * pos + 1)))
 
-theorem chainIter_add (H : HashFn) (I : Address) (fv i : UInt64)
-    (curIdx : Nat) (c : Digest) (a b : Nat) :
-    chainIter H I fv i (curIdx - a) (chainIter H I fv i curIdx c a) b =
-      chainIter H I fv i curIdx c (a + b) := by
-  induction a generalizing curIdx c with
-  | zero => simp [chainIter]
-  | succ a ih =>
-    have hsub : curIdx - (a + 1) = curIdx - 1 - a := by omega
-    rw [Nat.succ_add, chainIter, chainIter, hsub]
-    exact ih (curIdx - 1) (chainStep H I fv i (curIdx - 1) c)
+/-- Digest of node `(lvl, pos)` in the unbalanced 42-leaf in-slot tree. -/
+def inSlotNode (H : HashFn) (I : Address) (i : UInt64) (stepLf : Step → Digest)
+    (lvl pos : Nat) : Digest :=
+  inSlotNodeAux H I i stepLf (9 - lvl) lvl pos
 
-/-- Slot `i` chain top `c_{i, N} = H("HScp" || K || I || enc64(r_fv) || enc64(i))`. -/
-def chainTop (H : HashFn) (K : MasterKey) (I : Address) (fv i : UInt64) : Digest :=
-  H (msgHScp K I fv i)
+theorem inSlotNode_leaf (H : HashFn) (I : Address) (i : UInt64) (stepLf : Step → Digest)
+    (s : Step) :
+    inSlotNode H I i stepLf (stepInDepth s) (stepInPos s) = stepLf s := by
+  unfold inSlotNode
+  cases h : 9 - stepInDepth s with
+  | zero =>
+    simp [inSlotNodeAux, leafAt?_step]
+  | succ fuel =>
+    simp [inSlotNodeAux, leafAt?_step]
 
-/-- Slot `i` ordered value `c_{i, k}` for `k ≤ N`. -/
-def chainVal (H : HashFn) (K : MasterKey) (I : Address) (fv i : UInt64) (k : Nat) : Digest :=
-  chainIter H I fv i chainLen (chainTop H K I fv i) (chainLen - k)
+theorem inSlotNode_internal (H : HashFn) (I : Address) (i : UInt64) (stepLf : Step → Digest)
+    {lvl pos : Nat} (hlvl : lvl < 9) (hnot : leafAt? lvl pos = none) :
+    inSlotNode H I i stepLf lvl pos =
+      H (msgHSin I i (UInt8.ofNat lvl) (UInt8.ofNat pos)
+          (inSlotNode H I i stepLf (lvl + 1) (2 * pos))
+          (inSlotNode H I i stepLf (lvl + 1) (2 * pos + 1))) := by
+  unfold inSlotNode
+  have hfuel : 9 - lvl = (9 - (lvl + 1)) + 1 := by omega
+  rw [hfuel]
+  simp [inSlotNodeAux, hnot]
 
-/-- Slot `i` chain commitment `c_{i, 0}`. -/
-def chainRoot (H : HashFn) (K : MasterKey) (I : Address) (fv i : UInt64) : Digest :=
-  chainVal H K I fv i 0
+/-- Bottom-up in-slot sibling path helper from `(lvl, pos)` up to root `(0, 0)`:
+`inSib[0]` is the leaf-level sibling at level `lvl`, walking up to `inSib[lvl - 1]`
+at level `1` (sibling of the root's child). -/
+def inSlotPathAux (H : HashFn) (I : Address) (i : UInt64) (stepLf : Step → Digest) :
+    (lvl pos : Nat) → List Digest
+  | 0, _ => []
+  | lvl + 1, pos =>
+      inSlotNode H I i stepLf (lvl + 1) (pos ^^^ 1) ::
+        inSlotPathAux H I i stepLf lvl (pos / 2)
 
-/-- Slot `i` fast-recovery secret `fr_i[j] = H("HSfp" || K || I || enc64(r_fv) || enc64(i) || enc8(j))`. -/
-def frSecret (H : HashFn) (K : MasterKey) (I : Address) (fv i : UInt64) (j : FRStep) : Digest :=
-  H (msgHSfp K I fv i j.toUInt8)
+/-- Full bottom-up in-slot authentication path (`stepInDepth s` digests) for step `s`. -/
+def inSlotPath (H : HashFn) (I : Address) (i : UInt64) (stepLf : Step → Digest)
+    (s : Step) : List Digest :=
+  inSlotPathAux H I i stepLf (stepInDepth s) (stepInPos s)
 
-/-- Slot `i` fast-recovery leaf hash `fl_i[j]`. -/
-def frLeaf (H : HashFn) (K : MasterKey) (I : Address) (fv i : UInt64) (j : FRStep) : Digest :=
-  H (msgHSfl I fv i j.toUInt8 (frSecret H K I fv i j))
+theorem inSlotPathAux_length (H : HashFn) (I : Address) (i : UInt64) (stepLf : Step → Digest)
+    (lvl pos : Nat) :
+    (inSlotPathAux H I i stepLf lvl pos).length = lvl := by
+  induction lvl generalizing pos with
+  | zero => rfl
+  | succ lvl ih => simp [inSlotPathAux, ih]
 
-/-- Slot `i` fast-recovery internal node `f1_i`. -/
-def frInternal (H : HashFn) (K : MasterKey) (I : Address) (fv i : UInt64) : Digest :=
-  H (msgHSf1 I i (frLeaf H K I fv i .redo) (frLeaf H K I fv i .down))
+theorem inSlotPath_length (H : HashFn) (I : Address) (i : UInt64) (stepLf : Step → Digest)
+    (s : Step) :
+    (inSlotPath H I i stepLf s).length = stepInDepth s :=
+  inSlotPathAux_length H I i stepLf (stepInDepth s) (stepInPos s)
 
-/-- Slot `i` fast-recovery root `fr_root_i`. -/
-def frRoot (H : HashFn) (K : MasterKey) (I : Address) (fv i : UInt64) : Digest :=
-  H (msgHSf2 I i (frLeaf H K I fv i .late) (frInternal H K I fv i))
+/-- Recompute the in-slot root bottom-up from `(lvl, pos, acc)` along `sibs`.
+Each step moves from `(lvl + 1, pos)` to parent `(lvl, pos / 2)` using `HSin`. -/
+def recomputeSlotAux (H : HashFn) (I : Address) (i : UInt64) :
+    (lvl pos : Nat) → Digest → List Digest → Digest
+  | _, _, acc, [] => acc
+  | 0, _, acc, _ :: _ => acc
+  | lvl + 1, pos, acc, sib :: sibs =>
+      let parentPos := pos / 2
+      let (left, right) := if pos % 2 == 0 then (acc, sib) else (sib, acc)
+      let next := H (msgHSin I i (UInt8.ofNat lvl) (UInt8.ofNat parentPos) left right)
+      recomputeSlotAux H I i lvl parentPos next sibs
 
-/-- Slot `i` Merkle leaf commitment `leaf_i`. -/
+/-- Recompute slot root `leaf_i'` from `(s, val, inSib)`. -/
+def recomputeSlot (H : HashFn) (I : Address) (fv i : UInt64) (s : Step)
+    (val : Digest) (inSib : List Digest) : Digest :=
+  let cur := H (msgHSsl I fv i s.toUInt8 val)
+  recomputeSlotAux H I i (stepInDepth s) (stepInPos s) cur inSib
+
+/-- Slot `i` Merkle leaf commitment `leaf_i` (in-slot root at `(lvl = 0, pos = 0)`). -/
 def slotLeaf (H : HashFn) (K : MasterKey) (I : Address) (fv : UInt64) (i : Nat) : Digest :=
   let i64 := UInt64.ofNat i
-  H (msgHSsl I i64 (chainRoot H K I fv i64) (frRoot H K I fv i64))
+  inSlotNode H I i64 (stepLeaf H K I fv i64) 0 0
 
 /-! ### Outer Depth-`d` Binary Merkle Tree (`SECURITY.md` §2.2) -/
 
@@ -433,19 +621,13 @@ def recomputeRoot (H : HashFn) (I : Address) (i : Nat) (leafDigest : Digest)
 
 /-! ### Canonical Proof Structure and iVRF Algorithms (`SECURITY.md` §2.2) -/
 
-/-- Canonical in-slot sibling data matching `τ`. -/
-inductive InSlotSib where
-  | ord  (frRoot : Digest)
-  | late (f1 c0 : Digest)
-  | redo (flDown flLate c0 : Digest)
-  | down (flRedo flLate c0 : Digest)
-  deriving DecidableEq
-
-/-- Canonical iVRF proof `π = (val, sib_in, path_i)`. -/
+/-- Canonical iVRF proof `π = (val, inSib, path)` where `inSib` has length
+`s.inDepth` (bottom-up in-slot siblings) and `path` has length `d` (bottom-up
+outer Merkle siblings). -/
 structure Proof where
-  val  : Digest
-  sib  : InSlotSib
-  path : List Digest
+  val   : Digest
+  inSib : List Digest
+  path  : List Digest
   deriving DecidableEq
 
 /-- `KeyGen(I, r_fv, r_lv)` given master seed `K`. -/
@@ -459,24 +641,13 @@ def keyGen (cfg : Params) (H : HashFn) (K : MasterKey) (I : Address)
 def eval (cfg : Params) (H : HashFn) (K : MasterKey) (pk : PubKey)
     (idx : Index) (Q : Seed) : Digest × Proof :=
   let tp := deriveTreeParams cfg pk.r_fv pk.r_lv
-  let (i, τ) := mapSlot cfg H pk idx
+  let i := mapLeafIndex cfg H pk idx.r idx.p
   let i64 := UInt64.ofNat i
-  let (val, sib) :=
-    match τ with
-    | .ord k _ _ => (chainVal H K pk.addr pk.r_fv i64 k, InSlotSib.ord (frRoot H K pk.addr pk.r_fv i64))
-    | .fr .late  => (frSecret H K pk.addr pk.r_fv i64 .late,
-                     InSlotSib.late (frInternal H K pk.addr pk.r_fv i64) (chainRoot H K pk.addr pk.r_fv i64))
-    | .fr .redo  => (frSecret H K pk.addr pk.r_fv i64 .redo,
-                     InSlotSib.redo (frLeaf H K pk.addr pk.r_fv i64 .down)
-                                    (frLeaf H K pk.addr pk.r_fv i64 .late)
-                                    (chainRoot H K pk.addr pk.r_fv i64))
-    | .fr .down  => (frSecret H K pk.addr pk.r_fv i64 .down,
-                     InSlotSib.down (frLeaf H K pk.addr pk.r_fv i64 .redo)
-                                    (frLeaf H K pk.addr pk.r_fv i64 .late)
-                                    (chainRoot H K pk.addr pk.r_fv i64))
+  let val := stepSecret H K pk.addr pk.r_fv i64 idx.s
+  let inSib := inSlotPath H pk.addr i64 (stepLeaf H K pk.addr pk.r_fv i64) idx.s
   let path := merklePath H pk.addr (slotLeaf H K pk.addr pk.r_fv) tp.d i
   let y := H (msgHSso val pk.addr Q idx.r idx.p idx.s.toUInt8)
-  (y, { val, sib, path })
+  (y, { val, inSib, path })
 
 /-- Auxiliary proposal tie-breaking hash `TieBreak` (`SECURITY.md` §2.2). -/
 def tieBreak (H : HashFn) (val : Digest) (I : Address) (Q : Seed)
@@ -487,30 +658,6 @@ def tieBreak (H : HashFn) (val : Digest) (I : Address) (Q : Seed)
 def seedOut (H : HashFn) (val : Digest) (I : Address) (Q : Seed) (r : UInt64) : Digest :=
   H (msgHSsd val I Q r)
 
-/-- Recompute `leaf_i'` from `(val, sib_in)` if `sib_in` matches `τ` canonically. -/
-def recomputeLeaf (H : HashFn) (I : Address) (fv : UInt64) (i : Nat) (τ : SlotPos)
-    (val : Digest) (sib : InSlotSib) : Option Digest :=
-  let i64 := UInt64.ofNat i
-  match τ, sib with
-  | .ord k _ _, .ord frR =>
-      let c0 := chainIter H I fv i64 k val k
-      some (H (msgHSsl I i64 c0 frR))
-  | .fr .late, .late f1 c0 =>
-      let fl := H (msgHSfl I fv i64 FRStep.late.toUInt8 val)
-      let f2 := H (msgHSf2 I i64 fl f1)
-      some (H (msgHSsl I i64 c0 f2))
-  | .fr .redo, .redo flDown flLate c0 =>
-      let fl := H (msgHSfl I fv i64 FRStep.redo.toUInt8 val)
-      let f1 := H (msgHSf1 I i64 fl flDown)
-      let f2 := H (msgHSf2 I i64 flLate f1)
-      some (H (msgHSsl I i64 c0 f2))
-  | .fr .down, .down flRedo flLate c0 =>
-      let fl := H (msgHSfl I fv i64 FRStep.down.toUInt8 val)
-      let f1 := H (msgHSf1 I i64 flRedo fl)
-      let f2 := H (msgHSf2 I i64 flLate f1)
-      some (H (msgHSsl I i64 c0 f2))
-  | _, _ => none
-
 /-- `VerifyOpening(pk, idx, π) → Bool`: the `Q`-independent part of `Verify`
 (`SECURITY.md` §2.2 steps 1–4). This is what `verifyProposer` runs on the
 slot-`(r, 0)` opening that replaces `SeedProof`. -/
@@ -518,11 +665,10 @@ def verifyOpening (cfg : Params) (H : HashFn) (pk : PubKey) (idx : Index) (π : 
   if _hwf : pk.WellFormed cfg then
     if _hval : idx.ValidFor pk then
       let tp := deriveTreeParams cfg pk.r_fv pk.r_lv
-      if π.path.length == tp.d then
-        let (i, τ) := mapSlot cfg H pk idx
-        match recomputeLeaf H pk.addr pk.r_fv i τ π.val π.sib with
-        | none => false
-        | some leaf' => decide (recomputeRoot H pk.addr i leaf' π.path = pk.root)
+      if π.inSib.length == stepInDepth idx.s && π.path.length == tp.d then
+        let i := mapLeafIndex cfg H pk idx.r idx.p
+        let leaf' := recomputeSlot H pk.addr pk.r_fv (UInt64.ofNat i) idx.s π.val π.inSib
+        decide (recomputeRoot H pk.addr i leaf' π.path = pk.root)
       else false
     else false
   else false

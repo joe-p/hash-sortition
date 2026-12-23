@@ -3,50 +3,47 @@ import HashSortition.Spec
 /-!
 # Lemma 2: Pool Isolation of Period-0 Seed Secrets & `Unexposed` Freshness (`SECURITY.md` §§3.3, 4.2)
 
-Formalizes the partial-order & pool-aware `Unexposed` predicate and proves:
+Formalizes the exact `(i, s)` `Unexposed` predicate (zero cross-step leakage
+from the unbalanced 42-leaf in-slot tree) and proves:
 - **Lemma 2:** For every protocol parameter choice with `P ≥ 1`, period-0 slots
-  `(r, 0, Propose)` always map into the injective main region `[0, R * P)`,
-  strictly disjoint from the recovery pool `[R * P, 2^d)` and from every other
-  `(r', p') ≠ (r, 0)`. Consequently, no sequence of prior rounds or recovery-pool
-  collisions can ever expose a period-0 seed secret.
-- **Main-region partial-order freshness:** For `p < P`, earlier ordered steps
-  `s' < s*` and fast-recovery steps never expose step `s*`.
+  `(r, 0)` always map into the injective main region `[0, R * P)`, strictly
+  disjoint from the recovery pool `[R * P, 2^d)` and from every other
+  `(r', p') ≠ (r, 0)`. Because every step in a slot has an independent leaf
+  secret, no sequence of prior rounds, recovery-pool overflows, or even other
+  steps in the same `(r, 0)` period can ever expose `(r, 0, Propose)`.
+- **Main-region full freshness:** For any valid main-region index
+  `idx* = (r, p, s)` (`p < P`), every distinct valid query `idx' ≠ idx*`
+  (including other steps on the same `(r, p)`!) leaves `idx*` `Unexposed`.
+- **Cross-step pool freshness:** Even on a recovery-pool leaf collision,
+  distinct steps `s' ≠ s*` never expose each other.
 -/
 
 namespace HashSortition
 
-/-- Whether querying in-slot position `τQuery` exposes target position `τTarget`
-on the same leaf (`SECURITY.md` §3.3). -/
-def slotPosExposes (τTarget τQuery : SlotPos) : Prop :=
-  match τTarget, τQuery with
-  | .ord kStar _ _, .ord k _ _ => kStar ≤ k
-  | .fr jStar, .fr j => j = jStar
-  | _, _ => False
-
-/-- Partial-order & pool-aware freshness predicate `Unexposed(pk, idx*, Q_eval)`
-(`SECURITY.md` §3.3). -/
+/-- Exact `(i, s)` freshness predicate `Unexposed(pk, idx*, qEval)`
+(`SECURITY.md` §3.3). With the unbalanced 42-leaf in-slot tree (zero cross-step
+leakage), a query `idx'` exposes `idx*` if and only if it maps to the same
+Merkle leaf `i` AND the exact same step `s`. -/
 def Unexposed (cfg : Params) (H : HashFn) (pk : PubKey)
     (idxStar : Index) (qEval : List Index) : Prop :=
-  let (iStar, τStar) := mapSlot cfg H pk idxStar
-  ∀ idx ∈ qEval,
-    let (i, τ) := mapSlot cfg H pk idx
-    i = iStar → ¬ slotPosExposes τStar τ
+  ∀ idx' ∈ qEval,
+    mapLeafIndex cfg H pk idx'.r idx'.p = mapLeafIndex cfg H pk idxStar.r idxStar.p →
+    idx'.s ≠ idxStar.s
 
 private theorem uint64_eq_of_toNat_eq {x y : UInt64} (h : x.toNat = y.toNat) : x = y :=
   UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq h)
 
 /-- **Lemma 2 (Part 1, `SECURITY.md` §4.2):**
-Period-0 `Propose` maps to `((r - r_fv) * P, (ord, 1))`, strictly inside the
-main region `[0, R * P)`. -/
+Period-0 `(r, 0)` maps to `(r - r_fv) * P`, strictly inside the main region
+`[0, R * P)`. -/
 theorem lemma2_period_zero_main_region
     (cfg : Params) (H : HashFn) (pk : PubKey) (r : UInt64)
     (hvalid : pk.r_fv.toNat ≤ r.toNat ∧ r.toNat ≤ pk.r_lv.toNat) :
-    mapSlot cfg H pk ⟨r, 0, Step.propose⟩ =
-      ((r.toNat - pk.r_fv.toNat) * cfg.P, SlotPos.ord 1 (by omega) (by unfold chainLen; omega)) ∧
+    mapLeafIndex cfg H pk r 0 = (r.toNat - pk.r_fv.toNat) * cfg.P ∧
     (r.toNat - pk.r_fv.toNat) * cfg.P < (deriveTreeParams cfg pk.r_fv pk.r_lv).R * cfg.P := by
   have h0lt : 0 < cfg.P := by have := cfg.hP; omega
   constructor
-  · simp [mapSlot, mapLeafIndex, h0lt, Step.propose, stepToSlotPos]
+  · simp [mapLeafIndex, h0lt]
   · have hR : (deriveTreeParams cfg pk.r_fv pk.r_lv).R = pk.r_lv.toNat - pk.r_fv.toNat + 1 := rfl
     have hlt : r.toNat - pk.r_fv.toNat < (deriveTreeParams cfg pk.r_fv pk.r_lv).R := by omega
     exact Nat.mul_lt_mul_of_pos_right hlt h0lt
@@ -60,9 +57,9 @@ theorem lemma2_pool_isolation
     (hr : pk.r_fv.toNat ≤ r.toNat ∧ r.toNat ≤ pk.r_lv.toNat)
     (hval' : idx'.ValidFor pk)
     (hne : idx'.r ≠ r ∨ idx'.p ≠ 0) :
-    (mapSlot cfg H pk idx').1 ≠ (r.toNat - pk.r_fv.toNat) * cfg.P := by
+    mapLeafIndex cfg H pk idx'.r idx'.p ≠ (r.toNat - pk.r_fv.toNat) * cfg.P := by
   have hmain := (lemma2_period_zero_main_region cfg H pk r hr).2
-  simp only [mapSlot, mapLeafIndex]
+  simp only [mapLeafIndex]
   split
   · rename_i hp'
     intro heq
@@ -84,32 +81,15 @@ theorem lemma2_pool_isolation
   · intro heq
     omega
 
-/-- **Lemma 2 (Consequence, `SECURITY.md` §4.2):**
-If an honest participant never queries round `r`, period `0` in `qEval`, then
-`Unexposed(pk, (r, 0, Propose), qEval)` holds deterministically—completely
-unaffected by arbitrary prior rounds and recovery-pool overflows (`p' ≥ P`). -/
-theorem lemma2_period_zero_unexposed
-    (cfg : Params) (H : HashFn) (pk : PubKey) (r : UInt64) (qEval : List Index)
-    (hr : pk.r_fv.toNat ≤ r.toNat ∧ r.toNat ≤ pk.r_lv.toNat)
-    (hqValid : ∀ idx' ∈ qEval, idx'.ValidFor pk)
-    (hqNoR0 : ∀ idx' ∈ qEval, idx'.r ≠ r ∨ idx'.p ≠ 0) :
-    Unexposed cfg H pk ⟨r, 0, Step.propose⟩ qEval := by
-  unfold Unexposed
-  have hpart1 := (lemma2_period_zero_main_region cfg H pk r hr).1
-  rw [hpart1]
-  intro idx' hmem heq
-  have hne := lemma2_pool_isolation cfg H pk r idx' hr (hqValid idx' hmem) (hqNoR0 idx' hmem)
-  exact absurd heq hne
-
 /-- Injectivity of `mapLeafIndex` on the main region (`p < P`), and disjointness
 from the pool region (`p ≥ P`). -/
 theorem main_region_injective_and_pool_disjoint
     (cfg : Params) (H : HashFn) (pk : PubKey) (idx₁ idx₂ : Index)
     (hv₁ : idx₁.ValidFor pk) (hv₂ : idx₂.ValidFor pk)
     (hp₁ : idx₁.p.toNat < cfg.P)
-    (heq : (mapSlot cfg H pk idx₁).1 = (mapSlot cfg H pk idx₂).1) :
+    (heq : mapLeafIndex cfg H pk idx₁.r idx₁.p = mapLeafIndex cfg H pk idx₂.r idx₂.p) :
     idx₁.r = idx₂.r ∧ idx₁.p = idx₂.p := by
-  simp only [mapSlot, mapLeafIndex, hp₁, ↓reduceIte] at heq
+  simp only [mapLeafIndex, hp₁, ↓reduceIte] at heq
   split at heq
   · rename_i hp₂
     have hPpos : 0 < cfg.P := by have := cfg.hP; omega
@@ -138,68 +118,61 @@ theorem main_region_injective_and_pool_disjoint
         _ ≤ (deriveTreeParams cfg pk.r_fv pk.r_lv).R * cfg.P := Nat.mul_le_mul_right cfg.P hsub
     omega
 
-/-- **Main-Region Partial-Order Freshness (`SECURITY.md` §4.1):**
-On any main-region period `(r, p)` (`p < P`), an ordered step `sStar` remains
-`Unexposed` as long as every query in `qEval` for the same `(r, p)` is either
-a fast-recovery step or a strictly lower ordered step `s < sStar`. -/
-theorem main_region_partial_order_freshness
+/-- **Main-Region Full Freshness (`SECURITY.md` §4.1):**
+On any main-region period `(r, p)` (`p < P`), every distinct valid index
+`idx' ≠ idx*`—including other steps on the same `(r, p)` (such as period-0
+`Soft`, `Cert`, `Next`, `Late`, `Redo`, `Down` vs. `Propose`) and arbitrary
+recovery-pool overflows—never exposes `idx*`. -/
+theorem main_region_full_freshness
     (cfg : Params) (H : HashFn) (pk : PubKey)
-    (r p : UInt64) (sStar : Fin 39) (qEval : List Index)
-    (hvalid : (⟨r, p, .ord sStar⟩ : Index).ValidFor pk)
-    (hp : p.toNat < cfg.P)
+    (idxStar : Index) (qEval : List Index)
+    (hvalid : idxStar.ValidFor pk)
+    (hp : idxStar.p.toNat < cfg.P)
     (hqValid : ∀ idx' ∈ qEval, idx'.ValidFor pk)
-    (hqOrder : ∀ idx' ∈ qEval, idx'.r = r → idx'.p = p →
-      match idx'.s with
-      | .ord s => s.val < sStar.val
-      | .fr _ => True) :
-    Unexposed cfg H pk ⟨r, p, .ord sStar⟩ qEval := by
-  unfold Unexposed
+    (hqDistinct : ∀ idx' ∈ qEval, idx' ≠ idxStar) :
+    Unexposed cfg H pk idxStar qEval := by
   intro idx' hmem heq
   have ⟨hr, hpEq⟩ := main_region_injective_and_pool_disjoint cfg H pk
-    ⟨r, p, .ord sStar⟩ idx' hvalid (hqValid idx' hmem) hp heq.symm
-  have hord := hqOrder idx' hmem hr.symm hpEq.symm
-  cases hs : idx'.s with
-  | ord s =>
-    simp only [hs] at hord
-    simp [stepToSlotPos, slotPosExposes]
-    omega
-  | fr j =>
-    simp [stepToSlotPos, slotPosExposes]
+    idxStar idx' hvalid (hqValid idx' hmem) hp heq.symm
+  intro hs
+  apply hqDistinct idx' hmem
+  cases idx'; cases idxStar
+  simp only [Index.mk.injEq] at *
+  exact ⟨hr.symm, hpEq.symm, hs⟩
 
-/-- **Main-Region Fast-Recovery Freshness:** on any main-region period `(r, p)`
-(`p < P`), a fast-recovery step `jStar` remains `Unexposed` as long as no query
-for the same `(r, p)` is that same fast-recovery step. Ordered steps and the
-other two fast-recovery steps never expose it. -/
-theorem main_region_fr_freshness
-    (cfg : Params) (H : HashFn) (pk : PubKey)
-    (r p : UInt64) (jStar : FRStep) (qEval : List Index)
-    (hvalid : (⟨r, p, .fr jStar⟩ : Index).ValidFor pk)
-    (hp : p.toNat < cfg.P)
+/-- **Lemma 2 (Consequence, `SECURITY.md` §4.2):**
+If an honest participant has not queried `(r, 0, Propose)` itself in `qEval`,
+then `Unexposed(pk, (r, 0, Propose), qEval)` holds deterministically—completely
+unaffected by prior rounds, recovery-pool overflows (`p' ≥ P`), or even other
+steps (`Soft`, `Cert`, `Next`, `Late`, `Redo`, `Down`) in the same period `(r, 0)`. -/
+theorem lemma2_period_zero_unexposed
+    (cfg : Params) (H : HashFn) (pk : PubKey) (r : UInt64) (qEval : List Index)
+    (hr : pk.r_fv.toNat ≤ r.toNat ∧ r.toNat ≤ pk.r_lv.toNat)
     (hqValid : ∀ idx' ∈ qEval, idx'.ValidFor pk)
-    (hqFr : ∀ idx' ∈ qEval, idx'.r = r → idx'.p = p → idx'.s ≠ .fr jStar) :
-    Unexposed cfg H pk ⟨r, p, .fr jStar⟩ qEval := by
-  unfold Unexposed
-  intro idx' hmem heq
-  have ⟨hr, hpEq⟩ := main_region_injective_and_pool_disjoint cfg H pk
-    ⟨r, p, .fr jStar⟩ idx' hvalid (hqValid idx' hmem) hp heq.symm
-  have hs := hqFr idx' hmem hr.symm hpEq.symm
-  cases hstep : idx'.s with
-  | ord s => simp [stepToSlotPos, slotPosExposes]
-  | fr j =>
-    simp only [stepToSlotPos, slotPosExposes]
-    intro hj
-    exact hs (by rw [hstep, hj])
+    (hqNoPropose : ∀ idx' ∈ qEval, idx' ≠ ⟨r, 0, Step.propose⟩) :
+    Unexposed cfg H pk ⟨r, 0, Step.propose⟩ qEval := by
+  have h0lt : (0 : UInt64).toNat < cfg.P := by have := cfg.hP; simp; omega
+  exact main_region_full_freshness cfg H pk ⟨r, 0, Step.propose⟩ qEval hr h0lt hqValid hqNoPropose
+
+/-- **Cross-Step Pool Freshness (`SECURITY.md` §4.1):**
+Even when two recovery-pool queries collide on the same Merkle leaf `i`,
+distinct steps `s' ≠ s*` never expose each other. -/
+theorem cross_step_pool_freshness
+    (cfg : Params) (H : HashFn) (pk : PubKey)
+    (idxStar : Index) (qEval : List Index)
+    (hdiffStep : ∀ idx' ∈ qEval, idx'.s ≠ idxStar.s) :
+    Unexposed cfg H pk idxStar qEval := by
+  intro idx' hmem _
+  exact hdiffStep idx' hmem
 
 /-- **Freshness without a leaf collision (covers the pool region):** for any
 target index, main or pool, if no query maps to the target's leaf then the
-target is `Unexposed`. In the pool region (`p ≥ P`) this is the only route to
-freshness: whether two recovery periods share a leaf depends on `H("HSpl" ‖ …)`
-and is a probabilistic statement outside this development (`SECURITY.md` §4.1). -/
+target is `Unexposed`. -/
 theorem unexposed_of_no_leaf_collision
     (cfg : Params) (H : HashFn) (pk : PubKey) (idxStar : Index) (qEval : List Index)
-    (hno : ∀ idx' ∈ qEval, (mapSlot cfg H pk idx').1 ≠ (mapSlot cfg H pk idxStar).1) :
+    (hno : ∀ idx' ∈ qEval,
+      mapLeafIndex cfg H pk idx'.r idx'.p ≠ mapLeafIndex cfg H pk idxStar.r idxStar.p) :
     Unexposed cfg H pk idxStar qEval := by
-  unfold Unexposed
   intro idx' hmem heq
   exact absurd heq (hno idx' hmem)
 

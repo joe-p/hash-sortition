@@ -26,13 +26,9 @@ var (
 func TestMessageLengths(t *testing.T) {
 	var d Digest
 	for name, c := range map[string]struct{ got, want int }{
-		"HScp": {len(msgHScp(d, d, 1, 2)), 84},
-		"HSfp": {len(msgHSfp(d, d, 1, 2, 3)), 85},
-		"HSch": {len(msgHSch(d, 1, 2, 3, d)), 85},
-		"HSfl": {len(msgHSfl(d, 1, 2, 3, d)), 85},
-		"HSf1": {len(msgHSf1(d, 1, d, d)), 108},
-		"HSf2": {len(msgHSf2(d, 1, d, d)), 108},
-		"HSsl": {len(msgHSsl(d, 1, d, d)), 108},
+		"HSsp": {len(msgHSsp(d, d, 1, 2, 3)), 85},
+		"HSsl": {len(msgHSsl(d, 1, 2, 3, d)), 85},
+		"HSin": {len(msgHSin(d, 1, 2, 3, d, d)), 110},
 		"HSnd": {len(msgHSnd(d, 1, 2, d, d)), 109},
 		"HSpl": {len(msgHSpl(d, 1, 2)), 52},
 		"HSso": {len(msgHSso(d, d, d, 1, 2, 3)), 117},
@@ -157,7 +153,7 @@ func TestKeyGenParallelDeterminism(t *testing.T) {
 
 func allSteps() []uint8 {
 	s := []uint8{StepLate, StepRedo, StepDown}
-	for i := 0; i < ChainLen; i++ {
+	for i := 0; i < NumOrderedSteps; i++ {
 		s = append(s, uint8(i))
 	}
 	return s
@@ -189,8 +185,8 @@ func TestCompletenessAndRejection(t *testing.T) {
 		}
 	}
 
-	// Rejections, using one ordered and one fast-recovery credential.
-	for _, step := range []uint8{2, StepRedo} {
+	// Rejections, covering every in-slot depth (2, 4, 5, 6, 9).
+	for _, step := range []uint8{StepCert, StepLate, StepRedo, StepNext0 + 3, StepNext0 + 4} {
 		const r, p = 1005, 1
 		y, cred, _ := small.Eval(sk, r, p, step, q)
 		reject := func(name string, ok bool) {
@@ -245,7 +241,10 @@ func TestCompletenessAndRejection(t *testing.T) {
 	}
 
 	// Steps 39..252 are invalid for both evaluation and verification.
-	for step := ChainLen; step < StepLate; step++ {
+	for step := NumOrderedSteps; step < StepLate; step++ {
+		if CredentialLen(uint8(step), sk.tree.D) != 0 {
+			t.Fatalf("CredentialLen accepted invalid step %d", step)
+		}
 		if _, _, err := small.Eval(sk, 1005, 0, uint8(step), q); err != ErrStep {
 			t.Fatalf("Eval accepted step %d", step)
 		}
@@ -255,20 +254,71 @@ func TestCompletenessAndRejection(t *testing.T) {
 	}
 }
 
-// Revealing c_k lets anyone derive the values of earlier ordered steps of the
-// same slot (the chain-ordering leak of SPEC.md section 7), and nothing later.
-func TestChainOrdering(t *testing.T) {
-	sk, _ := small.KeyGen(ramp(7), ramp(100), 1000, 1020)
-	q := ramp(200)
-	_, hi, _ := small.Eval(sk, 1003, 0, 5, q)
-	_, lo, _ := small.Eval(sk, 1003, 0, 2, q)
-	var u Digest
-	copy(u[:], hi)
-	for k := 5; k >= 3; k-- {
-		u = sha(msgHSch(sk.Pub.Addr, sk.Pub.Fv, 6, uint8(k), u))
+// All 42 steps in a slot have independent secrets and openings (zero cross-step
+// leakage): revealing any step's credential never reveals another step's secret,
+// and every in-slot depth (2, 4, 5, 6, 9) plus the Next_3/Next_4 boundary has
+// its exact canonical length.
+func TestStepIndependence(t *testing.T) {
+	sk, err := small.KeyGen(ramp(7), ramp(100), 1000, 1020)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if string(u[:]) != string(lo[:32]) {
-		t.Fatal("c_3 not derivable from c_6")
+	q := ramp(200)
+	steps := allSteps()
+	if len(steps) != NumSteps {
+		t.Fatalf("allSteps length %d, want %d", len(steps), NumSteps)
+	}
+
+	// Expected in-slot depth for every valid step, including the Next_3/Next_4 boundary.
+	wantDepth := func(s uint8) int {
+		switch {
+		case s <= StepCert:
+			return 2
+		case s == StepLate:
+			return 4
+		case s == StepRedo || s == StepDown:
+			return 5
+		case s >= StepNext0 && s <= StepNext0+3:
+			return 6
+		default:
+			return 9
+		}
+	}
+	if d3, d4 := CredentialLen(StepNext0+3, sk.tree.D), CredentialLen(StepNext0+4, sk.tree.D); d3 != (7+sk.tree.D)*32 || d4 != (10+sk.tree.D)*32 {
+		t.Fatalf("Next_3/Next_4 boundary lengths = (%d, %d), want (%d, %d)", d3, d4, (7+sk.tree.D)*32, (10+sk.tree.D)*32)
+	}
+
+	vals := make(map[Digest]uint8, NumSteps)
+	creds := make(map[uint8][]byte, NumSteps)
+	for _, step := range steps {
+		y, cred, err := small.Eval(sk, 1003, 0, step, q)
+		if err != nil {
+			t.Fatalf("step %d: %v", step, err)
+		}
+		wantLen := (1 + wantDepth(step) + sk.tree.D) * 32
+		if len(cred) != wantLen {
+			t.Fatalf("step %d: len(cred) = %d, want %d", step, len(cred), wantLen)
+		}
+		val, ok := small.VerifyOpening(sk.Pub, 1003, 0, step, cred)
+		if !ok || !small.Verify(sk.Pub, 1003, 0, step, q, y, cred) {
+			t.Fatalf("step %d: honest credential failed verification", step)
+		}
+		if prev, dup := vals[val]; dup {
+			t.Fatalf("steps %d and %d share secret val", prev, step)
+		}
+		vals[val] = step
+		creds[step] = cred
+	}
+
+	// No sibling digest in any step's credential may equal any step's raw secret.
+	for step, cred := range creds {
+		for off := 32; off < len(cred); off += 32 {
+			var sib Digest
+			copy(sib[:], cred[off:off+32])
+			if other, leaked := vals[sib]; leaked {
+				t.Fatalf("step %d credential field at offset %d leaks secret of step %d", step, off, other)
+			}
+		}
 	}
 }
 
@@ -284,6 +334,20 @@ func TestVoteFirstBinding(t *testing.T) {
 	_, cb, _ := small.Eval(b, 2000, 0, 0, ramp(1))
 	if string(ca[:32]) == string(cb[:32]) {
 		t.Fatal("slot secrets equal across VoteFirst")
+	}
+	// Pool mapping hashes pk.Root (not pk.Addr), so different registrations
+	// with the same address receive independent pool assignments.
+	pubOtherRoot := a.Pub
+	pubOtherRoot.Root[0] ^= 1
+	diffPool := false
+	for p := uint64(small.P); p < small.P+32; p++ {
+		if small.LeafIndex(a.Pub, a.tree, 1000, p) != small.LeafIndex(pubOtherRoot, a.tree, 1000, p) {
+			diffPool = true
+			break
+		}
+	}
+	if !diffPool {
+		t.Fatal("pool leaf index did not depend on pk.Root")
 	}
 }
 
@@ -338,7 +402,7 @@ func buildVectors(t *testing.T) []vector {
 		v := vector{Params: kc.name, K: hx(k), Addr: hx(addr), Fv: kc.fv, Lv: kc.lv,
 			Depth: sk.tree.D, Pool: sk.tree.M, Root: hx(sk.Pub.Root), Seed: hx(q)}
 		for _, rp := range kc.rps {
-			for _, step := range []uint8{0, 1, 2, 3, 38, StepLate, StepRedo, StepDown} {
+			for _, step := range []uint8{0, 1, 2, 3, 6, 7, 38, StepLate, StepRedo, StepDown} {
 				r, p := rp[0], rp[1]
 				y, cred, err := kc.s.Eval(sk, r, p, step, q)
 				if err != nil {
@@ -403,10 +467,12 @@ func TestKeyGenTiming(t *testing.T) {
 	t.Logf("R=%d depth=%d leaves=%d keygen=%s", r, sk.tree.D, 1<<sk.tree.D, time.Since(start).Round(time.Millisecond))
 }
 
-func BenchmarkSlot(b *testing.B) { // one leaf: 49 hashes
+func BenchmarkSlot(b *testing.B) { // one leaf: 125 hashes
 	k, addr := ramp(1), ramp(2)
+	var sl slot
+	var buf [128]byte
 	for i := 0; i < b.N; i++ {
-		rec.slot(k, addr, 1, uint64(i))
+		rec.buildSlot(&sl, &buf, k, addr, 1, uint64(i))
 	}
 }
 
@@ -422,7 +488,8 @@ func benchVerify(b *testing.B, step uint8) {
 	}
 }
 
-func BenchmarkVerifyPropose(b *testing.B) { benchVerify(b, 0) }
-func BenchmarkVerifyCert(b *testing.B)    { benchVerify(b, 2) }
-func BenchmarkVerifyNext35(b *testing.B)  { benchVerify(b, 38) }
+func BenchmarkVerifyPropose(b *testing.B) { benchVerify(b, StepPropose) }
+func BenchmarkVerifyCert(b *testing.B)    { benchVerify(b, StepCert) }
 func BenchmarkVerifyDown(b *testing.B)    { benchVerify(b, StepDown) }
+func BenchmarkVerifyNext0(b *testing.B)   { benchVerify(b, StepNext0) }
+func BenchmarkVerifyNext35(b *testing.B)  { benchVerify(b, StepNext0+MaxNextStep) }

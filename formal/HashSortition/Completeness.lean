@@ -44,6 +44,88 @@ private theorem nat_xor_one_of_odd {n : Nat} (h : n % 2 = 1) : n ^^^ 1 = n - 1 :
     _ = (n - 1) ^^^ (1 ^^^ 1) := Nat.xor_assoc _ _ _
     _ = n - 1 := by simp
 
+theorem recomputeSlotAux_inSlotPathAux
+    (H : HashFn) (I : Address) (i : UInt64) (stepLf : Step → Digest)
+    (lvl pos : Nat)
+    (hanc : ∀ k, 1 ≤ k → k ≤ lvl → lvl - k < 9 ∧ leafAt? (lvl - k) (pos / 2 ^ k) = none) :
+    recomputeSlotAux H I i lvl pos
+      (inSlotNode H I i stepLf lvl pos)
+      (inSlotPathAux H I i stepLf lvl pos) =
+    inSlotNode H I i stepLf 0 (pos / 2 ^ lvl) := by
+  induction lvl generalizing pos with
+  | zero =>
+    simp [recomputeSlotAux, inSlotPathAux]
+  | succ lvl ih =>
+    simp only [inSlotPathAux, recomputeSlotAux]
+    have ⟨hlvl, hnot⟩ := hanc 1 (by omega) (by omega)
+    have hlvl' : lvl < 9 := by omega
+    have hnot' : leafAt? lvl (pos / 2) = none := by
+      simpa only [Nat.add_sub_cancel, Nat.pow_one] using hnot
+    have hstep :
+        H (msgHSin I i (UInt8.ofNat lvl) (UInt8.ofNat (pos / 2))
+          (if (pos % 2 == 0) = true then
+            (inSlotNode H I i stepLf (lvl + 1) pos,
+             inSlotNode H I i stepLf (lvl + 1) (pos ^^^ 1))
+          else
+            (inSlotNode H I i stepLf (lvl + 1) (pos ^^^ 1),
+             inSlotNode H I i stepLf (lvl + 1) pos)).1
+          (if (pos % 2 == 0) = true then
+            (inSlotNode H I i stepLf (lvl + 1) pos,
+             inSlotNode H I i stepLf (lvl + 1) (pos ^^^ 1))
+          else
+            (inSlotNode H I i stepLf (lvl + 1) (pos ^^^ 1),
+             inSlotNode H I i stepLf (lvl + 1) pos)).2) =
+        inSlotNode H I i stepLf lvl (pos / 2) := by
+      rw [inSlotNode_internal H I i stepLf hlvl' hnot']
+      by_cases hmod : pos % 2 = 0
+      · have hcond : (pos % 2 == 0) = true := by simp [hmod]
+        simp only [hcond, ↓reduceIte]
+        have hxor : pos ^^^ 1 = pos + 1 := nat_xor_one_of_even hmod
+        have hl : 2 * (pos / 2) = pos := by omega
+        simp only [hl, hxor]
+      · have hodd : pos % 2 = 1 := by omega
+        have hcond : (pos % 2 == 0) = false := by simp [hodd]
+        simp only [hcond, Bool.false_eq_true, ↓reduceIte]
+        have hxor : pos ^^^ 1 = pos - 1 := nat_xor_one_of_odd hodd
+        have hl : 2 * (pos / 2) = pos - 1 := by omega
+        have hr : pos - 1 + 1 = pos := by omega
+        simp only [hxor, hl, hr]
+    rw [hstep]
+    have hanc' : ∀ k, 1 ≤ k → k ≤ lvl →
+        lvl - k < 9 ∧ leafAt? (lvl - k) ((pos / 2) / 2 ^ k) = none := by
+      intro k hk1 hkle
+      have h := hanc (k + 1) (by omega) (by omega)
+      have hsub : lvl + 1 - (k + 1) = lvl - k := by omega
+      have hdiv : pos / 2 ^ (k + 1) = (pos / 2) / 2 ^ k := by
+        rw [Nat.div_div_eq_div_mul, Nat.pow_succ, Nat.mul_comm]
+      rw [hsub, hdiv] at h
+      exact h
+    rw [ih (pos / 2) hanc']
+    have hdiv : (pos / 2) / 2 ^ lvl = pos / 2 ^ (lvl + 1) := by
+      rw [Nat.div_div_eq_div_mul, Nat.pow_succ, Nat.mul_comm]
+    rw [hdiv]
+
+/-- Recomputing the slot root from `(val, inSlotPath)` recovers `slotLeaf` for
+every valid step `s`. -/
+theorem recomputeSlot_inSlotPath (H : HashFn) (K : MasterKey) (I : Address)
+    (fv : UInt64) (i : Nat) (s : Step) :
+    let i64 := UInt64.ofNat i
+    recomputeSlot H I fv i64 s
+      (stepSecret H K I fv i64 s)
+      (inSlotPath H I i64 (stepLeaf H K I fv i64) s) =
+    slotLeaf H K I fv i := by
+  dsimp only
+  unfold recomputeSlot inSlotPath slotLeaf
+  have hleaf : H (msgHSsl I fv (UInt64.ofNat i) s.toUInt8 (stepSecret H K I fv (UInt64.ofNat i) s)) =
+      inSlotNode H I (UInt64.ofNat i) (stepLeaf H K I fv (UInt64.ofNat i))
+        (stepInDepth s) (stepInPos s) := by
+    rw [inSlotNode_leaf]
+    rfl
+  rw [hleaf]
+  rw [recomputeSlotAux_inSlotPathAux H I (UInt64.ofNat i) (stepLeaf H K I fv (UInt64.ofNat i))
+    (stepInDepth s) (stepInPos s) (fun k hk1 hkle => ancestor_not_leaf s hk1 hkle)]
+  rw [Nat.div_eq_of_lt (stepInPos_lt_two_pow_depth s)]
+
 theorem recomputeRootAux_merklePathAux (H : HashFn) (I : Address) (leaf : Nat → Digest)
     (baseLvl cur rem : Nat) :
     recomputeRootAux H I baseLvl cur
@@ -85,30 +167,6 @@ theorem recomputeRootAux_merklePathAux (H : HashFn) (I : Address) (leaf : Nat �
       rw [Nat.div_div_eq_div_mul, Nat.pow_succ, Nat.mul_comm]
     rw [hlvl, hdiv]
 
-theorem recomputeLeaf_eval (cfg : Params) (H : HashFn) (K : MasterKey) (pk : PubKey)
-    (idx : Index) (Q : Seed) :
-    let (i, τ) := mapSlot cfg H pk idx
-    let π := (eval cfg H K pk idx Q).2
-    recomputeLeaf H pk.addr pk.r_fv i τ π.val π.sib = some (slotLeaf H K pk.addr pk.r_fv i) := by
-  unfold eval mapSlot
-  cases hstep : idx.s with
-  | ord s =>
-    simp only [stepToSlotPos, recomputeLeaf, slotLeaf, chainRoot, chainVal]
-    congr 1
-    congr 1
-    have hadd := chainIter_add H pk.addr pk.r_fv (UInt64.ofNat (mapLeafIndex cfg H pk idx.r idx.p))
-      chainLen (chainTop H K pk.addr pk.r_fv (UInt64.ofNat (mapLeafIndex cfg H pk idx.r idx.p)))
-      (chainLen - (s.val + 1)) (s.val + 1)
-    have hsub : chainLen - (chainLen - (s.val + 1)) = s.val + 1 := by
-      unfold chainLen; omega
-    have hsum : chainLen - (s.val + 1) + (s.val + 1) = chainLen := by
-      unfold chainLen; omega
-    rw [hsub, hsum] at hadd
-    simp only [Nat.sub_zero, hadd]
-  | fr j =>
-    cases j <;>
-      simp [stepToSlotPos, recomputeLeaf, slotLeaf, frRoot, frInternal, frLeaf]
-
 /-- **Proposition 1 (Perfect Completeness, `SECURITY.md` §3.1).**
 For every valid key generated by `KeyGen`, every valid logical index `idx`, and
 every seed `Q`, `Verify` accepts the output `(y, π)` produced by `Eval`. -/
@@ -126,14 +184,20 @@ theorem proposition1_completeness
   generalize hpk : (keyGen cfg H K I r_fv r_lv).1 = pk at hwf hval ⊢
   unfold verify verifyOpening
   simp only [hwf, hval, ↓reduceDIte]
-  have hlen : (eval cfg H K pk idx Q).2.path.length = (deriveTreeParams cfg pk.r_fv pk.r_lv).d := by
+  have hInLen : (eval cfg H K pk idx Q).2.inSib.length = stepInDepth idx.s := by
+    simp [eval, inSlotPath_length]
+  have hPathLen : (eval cfg H K pk idx Q).2.path.length = (deriveTreeParams cfg pk.r_fv pk.r_lv).d := by
     simp [eval, merklePath_length]
-  have hlenB : ((eval cfg H K pk idx Q).2.path.length == (deriveTreeParams cfg pk.r_fv pk.r_lv).d) = true := by
-    simp [hlen]
-  simp only [hlenB, ↓reduceIte]
-  have hleaf := recomputeLeaf_eval cfg H K pk idx Q
-  dsimp only at hleaf
-  rw [hleaf]
+  have hLenB : ((eval cfg H K pk idx Q).2.inSib.length == stepInDepth idx.s &&
+      (eval cfg H K pk idx Q).2.path.length == (deriveTreeParams cfg pk.r_fv pk.r_lv).d) = true := by
+    simp [hInLen, hPathLen]
+  simp only [hLenB, ↓reduceIte]
+  have hslot : recomputeSlot H pk.addr pk.r_fv
+      (UInt64.ofNat (mapLeafIndex cfg H pk idx.r idx.p)) idx.s
+      (eval cfg H K pk idx Q).2.val (eval cfg H K pk idx Q).2.inSib =
+      slotLeaf H K pk.addr pk.r_fv (mapLeafIndex cfg H pk idx.r idx.p) := by
+    exact recomputeSlot_inSlotPath H K pk.addr pk.r_fv (mapLeafIndex cfg H pk idx.r idx.p) idx.s
+  rw [hslot]
   have hlt : mapLeafIndex cfg H pk idx.r idx.p < 2 ^ (deriveTreeParams cfg pk.r_fv pk.r_lv).d :=
     mapLeafIndex_lt_numLeaves cfg H pk hval
   have hroot : recomputeRoot H pk.addr (mapLeafIndex cfg H pk idx.r idx.p)
@@ -141,11 +205,7 @@ theorem proposition1_completeness
       (eval cfg H K pk idx Q).2.path = pk.root := by
     have hpath : (eval cfg H K pk idx Q).2.path =
         merklePath H pk.addr (slotLeaf H K pk.addr pk.r_fv) (deriveTreeParams cfg pk.r_fv pk.r_lv).d
-          (mapLeafIndex cfg H pk idx.r idx.p) := by
-      unfold eval mapSlot
-      cases idx.s with
-      | ord s => rfl
-      | fr j => cases j <;> rfl
+          (mapLeafIndex cfg H pk idx.r idx.p) := rfl
     rw [hpath, recomputeRoot, merklePath]
     have hrec := recomputeRootAux_merklePathAux H pk.addr (slotLeaf H K pk.addr pk.r_fv)
       0 (mapLeafIndex cfg H pk idx.r idx.p) (deriveTreeParams cfg pk.r_fv pk.r_lv).d
@@ -155,12 +215,8 @@ theorem proposition1_completeness
     rw [hrec, Nat.zero_add, Nat.div_eq_of_lt hlt, ← hpk]
     rfl
   have hy : (eval cfg H K pk idx Q).1 =
-      H (msgHSso (eval cfg H K pk idx Q).2.val pk.addr Q idx.r idx.p idx.s.toUInt8) := by
-    unfold eval mapSlot
-    cases idx.s with
-    | ord s => rfl
-    | fr j => cases j <;> rfl
-  simp [mapSlot, hroot, hy]
+      H (msgHSso (eval cfg H K pk idx Q).2.val pk.addr Q idx.r idx.p idx.s.toUInt8) := rfl
+  simp [hroot, hy]
 
 /-- Completeness for the checked key generator: whenever `keyGen?` returns a
 key, every valid index verifies. -/

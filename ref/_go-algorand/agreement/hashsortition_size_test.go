@@ -107,13 +107,17 @@ func randAddr() (a basics.Address) {
 
 // credLen is the canonical credential length of SPEC.md section 4.5.
 func credLen(s step, depth int) int {
-	switch s {
-	case late:
+	switch {
+	case s <= cert:
 		return (3 + depth) * 32
-	case redo, down:
-		return (4 + depth) * 32
-	default:
-		return (2 + depth) * 32
+	case s == late:
+		return (5 + depth) * 32
+	case s == redo || s == down:
+		return (6 + depth) * 32
+	case s >= next && s < next+4:
+		return (7 + depth) * 32
+	default: // next+4 .. next+35
+		return (10 + depth) * 32
 	}
 }
 
@@ -172,7 +176,7 @@ func TestHashSortitionSizes(t *testing.T) {
 	t.Logf("TransmittedPayloadMaxSize today: %d", TransmittedPayloadMaxSize())
 	for _, depth := range []int{19, 23, 26} {
 		// A []byte field with allocbound n has msgp bound BytesPrefixSize + n.
-		voteCred := msgp.BytesPrefixSize + credLen(down, depth)
+		voteCred := msgp.BytesPrefixSize + credLen(next+35, depth)
 		seedOpening := msgp.BytesPrefixSize + credLen(propose, depth)
 		t.Logf("depth %d: UnauthenticatedVoteMaxSize -> %d; TransmittedPayloadMaxSize -> %d (+%d)",
 			depth,
@@ -183,7 +187,7 @@ func TestHashSortitionSizes(t *testing.T) {
 
 	t.Logf("== largest encoded single vote (all integer fields at maximum) ==")
 	for _, depth := range []int{19, 23, 26} {
-		for _, s := range []step{cert, down} {
+		for _, s := range []step{cert, down, next, next + 35} {
 			v := hsVote{
 				R:    rawVote{Sender: randAddr(), Round: basics.Round(^uint64(0) >> 1), Period: period(^uint64(0)), Step: s, Proposal: randProposalValue()},
 				Cred: hsCredential{Proof: randBytes(credLen(s, depth))}, Sig: randOTS(),
@@ -201,7 +205,8 @@ func TestHashSortitionSizes(t *testing.T) {
 	bundles := []bc{
 		{"soft", soft, proto.SoftCommitteeThreshold},
 		{"cert", cert, proto.CertCommitteeThreshold},
-		{"next", next, proto.NextCommitteeThreshold},
+		{"next0..3", next, proto.NextCommitteeThreshold},
+		{"next4..35", next + 4, proto.NextCommitteeThreshold},
 		{"late", late, proto.LateCommitteeThreshold},
 		{"redo", redo, proto.RedoCommitteeThreshold},
 		{"down", down, proto.DownCommitteeThreshold},
@@ -218,7 +223,7 @@ func TestHashSortitionSizes(t *testing.T) {
 				}
 				return ""
 			}
-			t.Logf("depth %d %-4s threshold %4d: no equivocation %s%s | all equivocating %s%s",
+			t.Logf("depth %d %-9s threshold %4d: no equivocation %s%s | all equivocating %s%s",
 				depth, b.name, n, mib(plain), flag(plain), mib(allEq), flag(allEq))
 			if b.s == cert {
 				certSize[depth] = plain
@@ -227,7 +232,15 @@ func TestHashSortitionSizes(t *testing.T) {
 	}
 
 	t.Logf("== today, same worst case with 80-byte proofs ==")
-	for _, b := range bundles {
+	todayBundles := []bc{
+		{"soft", soft, proto.SoftCommitteeThreshold},
+		{"cert", cert, proto.CertCommitteeThreshold},
+		{"next", next, proto.NextCommitteeThreshold},
+		{"late", late, proto.LateCommitteeThreshold},
+		{"redo", redo, proto.RedoCommitteeThreshold},
+		{"down", down, proto.DownCommitteeThreshold},
+	}
+	for _, b := range todayBundles {
 		n := int(b.threshold)
 		w := hsWorstBundle(b.s, 0, 0, 0)
 		for i := 0; i < n; i++ {
@@ -255,7 +268,7 @@ func TestHashSortitionSizes(t *testing.T) {
 
 	t.Logf("== largest committee that fits under the limit, all weight 1, no equivocation ==")
 	for _, depth := range []int{19, 23, 26} {
-		for _, s := range []step{cert, down} {
+		for _, s := range []step{cert, down, next, next + 35} {
 			one := len(protocol.EncodeReflect(ptr(hsWorstBundle(s, depth, 1001, 0)))) - len(protocol.EncodeReflect(ptr(hsWorstBundle(s, depth, 1, 0))))
 			per := one / 1000
 			t.Logf("depth %d step %-4v: %d B per vote -> %d votes in 6 MiB", depth, s, per, limit/per)

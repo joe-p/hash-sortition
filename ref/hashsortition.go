@@ -21,14 +21,23 @@ type Digest = [32]byte
 // HashFn is H : {0,1}* -> {0,1}^256.
 type HashFn func([]byte) Digest
 
-// ChainLen is N, the number of ordered steps (Propose, Soft, Cert, Next_0..35).
-const ChainLen = 39
-
-// Fast-recovery steps.
+// In-slot tree and step-set constants (SECURITY.md 2.2).
 const (
-	StepLate = 253
-	StepRedo = 254
-	StepDown = 255
+	NumSteps        = 42 // total valid steps per slot (0..38, 253..255)
+	NumOrderedSteps = 39 // non-fast-recovery steps (Propose, Soft, Cert, Next_0..35)
+	MaxNextStep     = 35 // highest Next_j index (step 3 + 35 = 38)
+	MaxInSlotDepth  = 9  // deepest leaf level in the unbalanced 42-leaf in-slot tree
+)
+
+// Protocol steps.
+const (
+	StepPropose = 0
+	StepSoft    = 1
+	StepCert    = 2
+	StepNext0   = 3
+	StepLate    = 253
+	StepRedo    = 254
+	StepDown    = 255
 )
 
 // Params are the protocol constants (P, rho, M_min, R_max) of SECURITY.md 1.1.
@@ -71,7 +80,28 @@ var (
 const maxKeyGenDepth = 30
 
 // ValidStep reports whether s is in {0..38, 253, 254, 255}.
-func ValidStep(s uint8) bool { return s < ChainLen || s >= StepLate }
+func ValidStep(s uint8) bool { return s < NumOrderedSteps || s >= StepLate }
+
+// stepInSlot returns the (inDepth, inPos) leaf coordinates of step s in the
+// unbalanced 42-leaf in-slot tree, or ok == false for invalid steps (39..252).
+func stepInSlot(s uint8) (depth int, pos uint16, ok bool) {
+	switch {
+	case s <= StepCert:
+		return 2, uint16(s), true
+	case s >= StepNext0 && s < StepNext0+4:
+		return 6, 56 + uint16(s-StepNext0), true
+	case s >= StepNext0+4 && s < NumOrderedSteps:
+		return 9, 480 + uint16(s-(StepNext0+4)), true
+	case s == StepLate:
+		return 4, 12, true
+	case s == StepRedo:
+		return 5, 26, true
+	case s == StepDown:
+		return 5, 27, true
+	default:
+		return 0, 0, false
+	}
+}
 
 // Validate checks the constraints of SECURITY.md 1.1: P, rho, M_min and R_max
 // are at least 1, and d_max <= 63, computed without overflow. Because the leaf
@@ -108,81 +138,185 @@ func (p Params) Derive(fv, lv uint64) (Tree, error) {
 	return Tree{R: r, MBase: mBase, D: d, M: (uint64(1) << d) - r*p.P}, nil
 }
 
-func e64(x uint64) []byte { return binary.BigEndian.AppendUint64(nil, x) }
+// Hash inputs, in the exact fixed-length layouts of SECURITY.md 1.2.
+// fillHS* write into a caller-supplied scratch buffer so KeyGen and Verify
+// avoid per-hash heap allocations; msgHS* return fresh slices for convenience.
 
-func msg(tag string, parts ...[]byte) []byte {
-	b := make([]byte, 0, 128)
-	b = append(b, tag...)
-	for _, p := range parts {
-		b = append(b, p...)
-	}
-	return b
-}
-
-// Hash inputs, in the layouts of SECURITY.md 1.2.
-
-func msgHScp(k, i Digest, fv, idx uint64) []byte {
-	return msg("HScp", k[:], i[:], e64(fv), e64(idx))
-}
-func msgHSfp(k, i Digest, fv, idx uint64, j uint8) []byte {
-	return msg("HSfp", k[:], i[:], e64(fv), e64(idx), []byte{j})
-}
-func msgHSch(i Digest, fv, idx uint64, k uint8, next Digest) []byte {
-	return msg("HSch", i[:], e64(fv), e64(idx), []byte{k}, next[:])
-}
-func msgHSfl(i Digest, fv, idx uint64, j uint8, fr Digest) []byte {
-	return msg("HSfl", i[:], e64(fv), e64(idx), []byte{j}, fr[:])
-}
-func msgHSf1(i Digest, idx uint64, flRedo, flDown Digest) []byte {
-	return msg("HSf1", i[:], e64(idx), flRedo[:], flDown[:])
-}
-func msgHSf2(i Digest, idx uint64, flLate, f1 Digest) []byte {
-	return msg("HSf2", i[:], e64(idx), flLate[:], f1[:])
-}
-func msgHSsl(i Digest, idx uint64, c0, frRoot Digest) []byte {
-	return msg("HSsl", i[:], e64(idx), c0[:], frRoot[:])
-}
-func msgHSnd(i Digest, lvl uint8, pos uint64, left, right Digest) []byte {
-	return msg("HSnd", i[:], []byte{lvl}, e64(pos), left[:], right[:])
-}
-func msgHSpl(i Digest, r, p uint64) []byte {
-	return msg("HSpl", i[:], e64(r), e64(p))
-}
-func msgHSso(val, i, q Digest, r, p uint64, s uint8) []byte {
-	return msg("HSso", val[:], i[:], q[:], e64(r), e64(p), []byte{s})
-}
-func msgHStb(val, i, q Digest, r, p uint64, s uint8, iter uint64) []byte {
-	return msg("HStb", val[:], i[:], q[:], e64(r), e64(p), []byte{s}, e64(iter))
-}
-func msgHSsd(c1, i, q Digest, r uint64) []byte {
-	return msg("HSsd", c1[:], i[:], q[:], e64(r))
+func fillHSsp(buf *[128]byte, k, addr Digest, fv, idx uint64, step uint8) []byte {
+	copy(buf[0:4], "HSsp")
+	copy(buf[4:36], k[:])
+	copy(buf[36:68], addr[:])
+	binary.BigEndian.PutUint64(buf[68:76], fv)
+	binary.BigEndian.PutUint64(buf[76:84], idx)
+	buf[84] = step
+	return buf[:85]
 }
 
-// slot holds every value inside one leaf.
+func fillHSsl(buf *[128]byte, addr Digest, fv, idx uint64, step uint8, val Digest) []byte {
+	copy(buf[0:4], "HSsl")
+	copy(buf[4:36], addr[:])
+	binary.BigEndian.PutUint64(buf[36:44], fv)
+	binary.BigEndian.PutUint64(buf[44:52], idx)
+	buf[52] = step
+	copy(buf[53:85], val[:])
+	return buf[:85]
+}
+
+func fillHSin(buf *[128]byte, addr Digest, idx uint64, lvl, pos uint8, left, right Digest) []byte {
+	copy(buf[0:4], "HSin")
+	copy(buf[4:36], addr[:])
+	binary.BigEndian.PutUint64(buf[36:44], idx)
+	buf[44] = lvl
+	buf[45] = pos
+	copy(buf[46:78], left[:])
+	copy(buf[78:110], right[:])
+	return buf[:110]
+}
+
+func fillHSnd(buf *[128]byte, addr Digest, lvl uint8, pos uint64, left, right Digest) []byte {
+	copy(buf[0:4], "HSnd")
+	copy(buf[4:36], addr[:])
+	buf[36] = lvl
+	binary.BigEndian.PutUint64(buf[37:45], pos)
+	copy(buf[45:77], left[:])
+	copy(buf[77:109], right[:])
+	return buf[:109]
+}
+
+func fillHSpl(buf *[128]byte, root Digest, r, p uint64) []byte {
+	copy(buf[0:4], "HSpl")
+	copy(buf[4:36], root[:])
+	binary.BigEndian.PutUint64(buf[36:44], r)
+	binary.BigEndian.PutUint64(buf[44:52], p)
+	return buf[:52]
+}
+
+func fillHSso(buf *[128]byte, val, addr, q Digest, r, p uint64, step uint8) []byte {
+	copy(buf[0:4], "HSso")
+	copy(buf[4:36], val[:])
+	copy(buf[36:68], addr[:])
+	copy(buf[68:100], q[:])
+	binary.BigEndian.PutUint64(buf[100:108], r)
+	binary.BigEndian.PutUint64(buf[108:116], p)
+	buf[116] = step
+	return buf[:117]
+}
+
+func fillHStb(buf *[128]byte, val, addr, q Digest, r, p uint64, step uint8, iter uint64) []byte {
+	copy(buf[0:4], "HStb")
+	copy(buf[4:36], val[:])
+	copy(buf[36:68], addr[:])
+	copy(buf[68:100], q[:])
+	binary.BigEndian.PutUint64(buf[100:108], r)
+	binary.BigEndian.PutUint64(buf[108:116], p)
+	buf[116] = step
+	binary.BigEndian.PutUint64(buf[117:125], iter)
+	return buf[:125]
+}
+
+func fillHSsd(buf *[128]byte, val, addr, q Digest, r uint64) []byte {
+	copy(buf[0:4], "HSsd")
+	copy(buf[4:36], val[:])
+	copy(buf[36:68], addr[:])
+	copy(buf[68:100], q[:])
+	binary.BigEndian.PutUint64(buf[100:108], r)
+	return buf[:108]
+}
+
+func msgHSsp(k, addr Digest, fv, idx uint64, step uint8) []byte {
+	var buf [128]byte
+	return fillHSsp(&buf, k, addr, fv, idx, step)
+}
+func msgHSsl(addr Digest, fv, idx uint64, step uint8, val Digest) []byte {
+	var buf [128]byte
+	return fillHSsl(&buf, addr, fv, idx, step, val)
+}
+func msgHSin(addr Digest, idx uint64, lvl, pos uint8, left, right Digest) []byte {
+	var buf [128]byte
+	return fillHSin(&buf, addr, idx, lvl, pos, left, right)
+}
+func msgHSnd(addr Digest, lvl uint8, pos uint64, left, right Digest) []byte {
+	var buf [128]byte
+	return fillHSnd(&buf, addr, lvl, pos, left, right)
+}
+func msgHSpl(root Digest, r, p uint64) []byte {
+	var buf [128]byte
+	return fillHSpl(&buf, root, r, p)
+}
+func msgHSso(val, addr, q Digest, r, p uint64, step uint8) []byte {
+	var buf [128]byte
+	return fillHSso(&buf, val, addr, q, r, p, step)
+}
+func msgHStb(val, addr, q Digest, r, p uint64, step uint8, iter uint64) []byte {
+	var buf [128]byte
+	return fillHStb(&buf, val, addr, q, r, p, step, iter)
+}
+func msgHSsd(val, addr, q Digest, r uint64) []byte {
+	var buf [128]byte
+	return fillHSsd(&buf, val, addr, q, r)
+}
+
+// inSlotLevel indexes the contiguous node ranges of the unbalanced 42-leaf
+// in-slot tree (42 leaves + 41 internal nodes = 83 nodes total) inside a flat
+// [83]Digest array. Each level lvl in 0..9 has nodes [base, ...) stored at
+// nodes[off + (pos - base)], with internal nodes occupying [intLo, intHi).
+var inSlotLevel = [MaxInSlotDepth + 1]struct {
+	off   uint8
+	base  uint16
+	intLo uint16
+	intHi uint16
+}{
+	0: {off: 0, base: 0, intLo: 0, intHi: 1},
+	1: {off: 1, base: 0, intLo: 0, intHi: 2},
+	2: {off: 3, base: 0, intLo: 3, intHi: 4},
+	3: {off: 7, base: 6, intLo: 6, intHi: 8},
+	4: {off: 9, base: 12, intLo: 13, intHi: 16},
+	5: {off: 13, base: 26, intLo: 28, intHi: 32},
+	6: {off: 19, base: 56, intLo: 60, intHi: 64},
+	7: {off: 27, base: 120, intLo: 120, intHi: 128},
+	8: {off: 35, base: 240, intLo: 240, intHi: 256},
+	9: {off: 51, base: 480},
+}
+
+// slot holds all 83 nodes of one unbalanced 42-leaf in-slot mini-tree.
+// nodes[0] is the root leaf_i at (lvl=0, pos=0).
 type slot struct {
-	chain  [ChainLen + 1]Digest // chain[k] = c_k; chain[N] = top_i
-	fr     [3]Digest            // secrets for Late, Redo, Down
-	fl     [3]Digest
-	f1     Digest
-	frRoot Digest
-	leaf   Digest
+	nodes [83]Digest
 }
 
-func (s Scheme) slot(k, i Digest, fv, idx uint64) slot {
-	var sl slot
-	sl.chain[ChainLen] = s.H(msgHScp(k, i, fv, idx))
-	for c := ChainLen - 1; c >= 0; c-- {
-		sl.chain[c] = s.H(msgHSch(i, fv, idx, uint8(c), sl.chain[c+1]))
+func (sl *slot) node(lvl int, pos uint16) *Digest {
+	l := inSlotLevel[lvl]
+	return &sl.nodes[int(l.off)+int(pos-l.base)]
+}
+
+func (sl *slot) root() Digest { return sl.nodes[0] }
+
+// buildSlot populates all 42 leaves and 41 internal nodes of slot idx into sl,
+// using buf as scratch space (125 single-block hashes total).
+func (s Scheme) buildSlot(sl *slot, buf *[128]byte, k, addr Digest, fv, idx uint64) {
+	setLeaf := func(step uint8, lvl int, pos uint16) {
+		val := s.H(fillHSsp(buf, k, addr, fv, idx, step))
+		*sl.node(lvl, pos) = s.H(fillHSsl(buf, addr, fv, idx, step, val))
 	}
-	for j := 0; j < 3; j++ {
-		step := uint8(StepLate + j)
-		sl.fr[j] = s.H(msgHSfp(k, i, fv, idx, step))
-		sl.fl[j] = s.H(msgHSfl(i, fv, idx, step, sl.fr[j]))
+	setLeaf(StepPropose, 2, 0)
+	setLeaf(StepSoft, 2, 1)
+	setLeaf(StepCert, 2, 2)
+	setLeaf(StepLate, 4, 12)
+	setLeaf(StepRedo, 5, 26)
+	setLeaf(StepDown, 5, 27)
+	for j := uint8(0); j < 4; j++ {
+		setLeaf(StepNext0+j, 6, 56+uint16(j))
 	}
-	sl.f1 = s.H(msgHSf1(i, idx, sl.fl[1], sl.fl[2]))
-	sl.frRoot = s.H(msgHSf2(i, idx, sl.fl[0], sl.f1))
-	sl.leaf = s.H(msgHSsl(i, idx, sl.chain[0], sl.frRoot))
-	return sl
+	for j := uint8(4); j <= MaxNextStep; j++ {
+		setLeaf(StepNext0+j, 9, 480+uint16(j-4))
+	}
+	for lvl := MaxInSlotDepth - 1; lvl >= 0; lvl-- {
+		info := inSlotLevel[lvl]
+		for pos := info.intLo; pos < info.intHi; pos++ {
+			*sl.node(lvl, pos) = s.H(fillHSin(buf, addr, idx, uint8(lvl), uint8(pos),
+				*sl.node(lvl+1, 2*pos), *sl.node(lvl+1, 2*pos+1)))
+		}
+	}
 }
 
 // PublicKey is pk = (root, I, r_fv, r_lv).
@@ -216,15 +350,19 @@ func (s Scheme) KeyGen(k, addr Digest, fv, lv uint64) (*SecretKey, error) {
 	levels := make([][]Digest, t.D+1)
 	levels[0] = make([]Digest, n)
 	parallel(n, func(lo, hi uint64) {
+		var sl slot
+		var buf [128]byte
 		for i := lo; i < hi; i++ {
-			levels[0][i] = s.slot(k, addr, fv, i).leaf
+			s.buildSlot(&sl, &buf, k, addr, fv, i)
+			levels[0][i] = sl.root()
 		}
 	})
 	for l := 1; l <= t.D; l++ {
 		prev, cur := levels[l-1], make([]Digest, n>>l)
 		parallel(uint64(len(cur)), func(lo, hi uint64) {
+			var buf [128]byte
 			for pos := lo; pos < hi; pos++ {
-				cur[pos] = s.H(msgHSnd(addr, uint8(l), pos, prev[2*pos], prev[2*pos+1]))
+				cur[pos] = s.H(fillHSnd(&buf, addr, uint8(l), pos, prev[2*pos], prev[2*pos+1]))
 			}
 		})
 		levels[l] = cur
@@ -258,7 +396,8 @@ func (s Scheme) LeafIndex(pk PublicKey, t Tree, r, p uint64) uint64 {
 	if p < s.P {
 		return (r-pk.Fv)*s.P + p
 	}
-	h := s.H(msgHSpl(pk.Addr, r, p))
+	var buf [128]byte
+	h := s.H(fillHSpl(&buf, pk.Root, r, p))
 	x := new(big.Int).SetBytes(h[:])
 	x.Mod(x, new(big.Int).SetUint64(t.M))
 	return t.R*s.P + x.Uint64()
@@ -266,61 +405,56 @@ func (s Scheme) LeafIndex(pk PublicKey, t Tree, r, p uint64) uint64 {
 
 // Output is the sortition output y for an opened value.
 func (s Scheme) Output(val, addr, q Digest, r, p uint64, step uint8) Digest {
-	return s.H(msgHSso(val, addr, q, r, p, step))
+	var buf [128]byte
+	return s.H(fillHSso(&buf, val, addr, q, r, p, step))
 }
 
 // TieBreak is the proposal tie-breaking hash for iter in 1..weight.
 func (s Scheme) TieBreak(val, addr, q Digest, r, p uint64, step uint8, iter uint64) Digest {
-	return s.H(msgHStb(val, addr, q, r, p, step, iter))
+	var buf [128]byte
+	return s.H(fillHStb(&buf, val, addr, q, r, p, step, iter))
 }
 
-// SeedOut is the period-0 seed input derived from the Propose value c_1.
-func (s Scheme) SeedOut(c1, addr, q Digest, r uint64) Digest {
-	return s.H(msgHSsd(c1, addr, q, r))
+// SeedOut is the period-0 seed input derived from the Propose value val.
+func (s Scheme) SeedOut(val, addr, q Digest, r uint64) Digest {
+	var buf [128]byte
+	return s.H(fillHSsd(&buf, val, addr, q, r))
 }
 
-// CredentialLen is the exact byte length of a credential for step at depth d.
+// CredentialLen is the exact byte length of a credential for step at depth d,
+// or 0 if step is not a valid protocol step.
 func CredentialLen(step uint8, d int) int {
-	switch step {
-	case StepLate:
-		return (3 + d) * 32
-	case StepRedo, StepDown:
-		return (4 + d) * 32
-	default:
-		return (2 + d) * 32
+	depth, _, ok := stepInSlot(step)
+	if !ok {
+		return 0
 	}
+	return (1 + depth + d) * 32
 }
 
-// Eval returns the sortition output and the credential val || sib_in || path
+// Eval returns the sortition output and the credential val || inSib || path
 // for (r, p, step) under seed q.
 func (s Scheme) Eval(sk *SecretKey, r, p uint64, step uint8, q Digest) (Digest, []byte, error) {
 	pk := sk.Pub
 	if r < pk.Fv || r > pk.Lv {
 		return Digest{}, nil, ErrRound
 	}
-	if !ValidStep(step) {
+	depth, pos, ok := stepInSlot(step)
+	if !ok {
 		return Digest{}, nil, ErrStep
 	}
 	i := s.LeafIndex(pk, sk.tree, r, p)
-	sl := s.slot(sk.K, pk.Addr, pk.Fv, i)
 
-	var val Digest
-	var sib []Digest
-	switch step {
-	case StepLate:
-		val, sib = sl.fr[0], []Digest{sl.f1, sl.chain[0]}
-	case StepRedo:
-		val, sib = sl.fr[1], []Digest{sl.fl[2], sl.fl[0], sl.chain[0]}
-	case StepDown:
-		val, sib = sl.fr[2], []Digest{sl.fl[1], sl.fl[0], sl.chain[0]}
-	default:
-		val, sib = sl.chain[int(step)+1], []Digest{sl.frRoot}
-	}
+	var sl slot
+	var buf [128]byte
+	s.buildSlot(&sl, &buf, sk.K, pk.Addr, pk.Fv, i)
+	val := s.H(fillHSsp(&buf, sk.K, pk.Addr, pk.Fv, i, step))
 
-	cred := make([]byte, 0, CredentialLen(step, sk.tree.D))
+	cred := make([]byte, 0, (1+depth+sk.tree.D)*32)
 	cred = append(cred, val[:]...)
-	for _, d := range sib {
-		cred = append(cred, d[:]...)
+	for k := 0; k < depth; k++ {
+		sib := sl.node(depth-k, pos^1)
+		cred = append(cred, sib[:]...)
+		pos >>= 1
 	}
 	for l := 0; l < sk.tree.D; l++ {
 		w := sk.levels[l][(i>>l)^1]
@@ -331,13 +465,14 @@ func (s Scheme) Eval(sk *SecretKey, r, p uint64, step uint8, q Digest) (Digest, 
 
 // VerifyOpening checks a credential against pk for (r, p, step) and returns
 // the opened value. It does not involve the seed. This is what verifyProposer
-// runs on the slot-(r, 0) opening.
+// runs on the slot-(r, 0) opening. On any rejection it returns (Digest{}, false).
 func (s Scheme) VerifyOpening(pk PublicKey, r, p uint64, step uint8, cred []byte) (Digest, bool) {
 	t, err := s.Derive(pk.Fv, pk.Lv)
-	if err != nil || r < pk.Fv || r > pk.Lv || !ValidStep(step) {
+	depth, pos, ok := stepInSlot(step)
+	if err != nil || r < pk.Fv || r > pk.Lv || !ok {
 		return Digest{}, false
 	}
-	if len(cred) != CredentialLen(step, t.D) {
+	if len(cred) != (1+depth+t.D)*32 {
 		return Digest{}, false
 	}
 	field := func(n int) (d Digest) { copy(d[:], cred[32*n:]); return }
@@ -345,43 +480,29 @@ func (s Scheme) VerifyOpening(pk PublicKey, r, p uint64, step uint8, cred []byte
 	i := s.LeafIndex(pk, t, r, p)
 	addr, fv := pk.Addr, pk.Fv
 
-	var leaf Digest
-	var nsib int
-	switch step {
-	case StepLate:
-		f1, c0 := field(1), field(2)
-		fl := s.H(msgHSfl(addr, fv, i, step, val))
-		f2 := s.H(msgHSf2(addr, i, fl, f1))
-		leaf, nsib = s.H(msgHSsl(addr, i, c0, f2)), 2
-	case StepRedo:
-		flDown, flLate, c0 := field(1), field(2), field(3)
-		fl := s.H(msgHSfl(addr, fv, i, step, val))
-		f1 := s.H(msgHSf1(addr, i, fl, flDown))
-		f2 := s.H(msgHSf2(addr, i, flLate, f1))
-		leaf, nsib = s.H(msgHSsl(addr, i, c0, f2)), 3
-	case StepDown:
-		flRedo, flLate, c0 := field(1), field(2), field(3)
-		fl := s.H(msgHSfl(addr, fv, i, step, val))
-		f1 := s.H(msgHSf1(addr, i, flRedo, fl))
-		f2 := s.H(msgHSf2(addr, i, flLate, f1))
-		leaf, nsib = s.H(msgHSsl(addr, i, c0, f2)), 3
-	default:
-		u := val
-		for k := int(step); k >= 0; k-- { // hashes k = step+1 times, indices step..0
-			u = s.H(msgHSch(addr, fv, i, uint8(k), u))
+	var buf [128]byte
+	cur := s.H(fillHSsl(&buf, addr, fv, i, step, val))
+	for k := 0; k < depth; k++ {
+		sib := field(1 + k)
+		lvl := uint8(depth - 1 - k)
+		parentPos := uint8(pos >> 1)
+		if pos&1 == 0 {
+			cur = s.H(fillHSin(&buf, addr, i, lvl, parentPos, cur, sib))
+		} else {
+			cur = s.H(fillHSin(&buf, addr, i, lvl, parentPos, sib, cur))
 		}
-		leaf, nsib = s.H(msgHSsl(addr, i, u, field(1))), 1
+		pos >>= 1
 	}
 
-	h, cur := leaf, i
+	h, curIdx := cur, i
 	for l := 1; l <= t.D; l++ {
-		w, pos := field(nsib+l), cur/2
-		if cur%2 == 0 {
-			h = s.H(msgHSnd(addr, uint8(l), pos, h, w))
+		w, mpos := field(depth+l), curIdx/2
+		if curIdx%2 == 0 {
+			h = s.H(fillHSnd(&buf, addr, uint8(l), mpos, h, w))
 		} else {
-			h = s.H(msgHSnd(addr, uint8(l), pos, w, h))
+			h = s.H(fillHSnd(&buf, addr, uint8(l), mpos, w, h))
 		}
-		cur = pos
+		curIdx = mpos
 	}
 	if h != pk.Root {
 		return Digest{}, false

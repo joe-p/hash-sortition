@@ -108,10 +108,10 @@ func TestAgainstLean(t *testing.T) {
 	if err := sc.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if cases != 10 {
-		t.Fatalf("expected 10 cases from Lean, read %d", cases)
+	if cases != 12 {
+		t.Fatalf("expected 12 cases from Lean, read %d", cases)
 	}
-	if verifies != 10 {
-		t.Fatalf("expected 10 verify lines from Lean, read %d", verifies)
+	if verifies != 12 {
+		t.Fatalf("expected 12 verify lines from Lean, read %d", verifies)
 	}
 }

@@ -8,12 +8,12 @@ Each participant replaces its VRF selection key with a Merkle root over pre-gene
 
 This is an instance of an **indexed VRF (iVRF)**, introduced by Esgin et al. (AsiaCCS 2023) for exactly this setting. That paper should be the formal starting point; this document works through how the idea fits Algorand's round, period and step structure, where periods are unbounded.
 
-Recommended parameters: protocol constants `P = 2` fixed slots per round, main-to-pool ratio `ρ = 6`, and pool floor `M_min = 2^18`, with `R` derived from the key registration's validity range. The leaf count `R x P + M_base` is rounded up to a power of two `2^d`, and `M = 2^d - R x P` is the number of pool slots that remain (section 4.3). For the recommended 3,000,000-round key validity, that gives a full depth-23 tree of 2^23 (~8.39 million) leaves (~2.39 million pool slots), about two minutes of key generation on one core, a credential of roughly 0.8 KB, and no new key registration fields.
+Recommended parameters: protocol constants `P = 2` fixed slots per round, main-to-pool ratio `ρ = 6`, and pool floor `M_min = 2^18`, with `R` derived from the key registration's validity range. The leaf count `R x P + M_base` is rounded up to a power of two `2^d`, and `M = 2^d - R x P` is the number of pool slots that remain (section 4.3). For the recommended 3,000,000-round key validity, that gives a full depth-23 tree of 2^23 (~8.39 million) leaves (~2.39 million pool slots), about 2 minutes of key generation on one modern arm64 core (~18 s on 8 cores; ~5.5 min on a single 2.1 GHz Xeon core), a credential of 832 bytes for normal votes and certificates (up to 1,152 bytes for `next_4..next_35` at `d = 26`), zero cross-step leakage, and no new key registration fields.
 
 ## 2. Motivation
 
 - **Post-quantum sortition.** The scheme depends only on hash functions, not on elliptic-curve assumptions.
-- **Faster verification.** A credential check is a few dozen hashes (about 20 microseconds at measured speeds).
+- **Faster verification.** A credential check is a few dozen hashes (roughly 10 microseconds on a single server core; 2.7–3.6 microseconds on arm64).
 - **Simplicity.** No curve arithmetic and no zero-knowledge proof of correct evaluation.
 
 The cost is a larger credential and a key that covers a finite, pre-committed set of slots.
@@ -47,49 +47,70 @@ Sources: `abft-parameters.md`, `abft-messages.md`, `abft-player-state.md`, `abft
 
 The participant holds a 32-byte master seed `K`. Every secret is derived from it, so nothing else needs to be stored. `K` MUST be sampled fresh and independently for every key registration. It MUST NOT be reused across registrations, accounts or validity ranges. No protocol check can detect reuse, so this is a requirement on key-generation tooling: it draws `K` from a cryptographic random source at each registration and does not accept a caller-supplied seed. If `K` is derived from a longer-lived secret, the derivation MUST include a value that is unique to the registration.
 
-For account address `I` (32 bytes), the key's first valid round `VoteFirst`, and slot index `i`:
+For account address `I` (32 bytes), the key's first valid round `VoteFirst`, slot index `i`, and every valid protocol step `s in {0..38, 253, 254, 255}` (42 independent secrets per slot):
 
 ```
-top_i   = H("HScp" || K || I || enc64(VoteFirst) || enc64(i))
-fr_i[j] = H("HSfp" || K || I || enc64(VoteFirst) || enc64(i) || enc8(j))   j in {Late, Redo, Down}
+val_{i, s} = H("HSsp" || K || I || enc64(VoteFirst) || enc64(i) || enc8(s))
 ```
 
-Here and in every `enc8(j)` below, `j` is the step number itself: Late = 253, Redo = 254, Down = 255 (not 0, 1, 2).
+Here and in every `enc8(s)` below, `s` is the canonical 1-byte protocol step value itself: Propose = 0, Soft = 1, Cert = 2, `next_j` = `3 + j` (`j in 0..35`), Late = 253, Redo = 254, Down = 255.
 
 Binding `VoteFirst` separates successive keys of one account. Slot indices are relative to `VoteFirst`, so without it two registrations of the same account would use the same hash tweaks, and a reused `K` would reproduce the same secrets for different rounds. With it, registrations with different `VoteFirst` never share a tweak. Two registrations with the same `(I, VoteFirst)` are allowed. They are separated by their fresh `K`. In the random-oracle model the security bound absorbs them with a negligible loss ([SECURITY.md](./SECURITY.md), Theorem 2); the quantum random-oracle version is only a proof sketch (SECURITY.md, extension after Theorem 3, and section 8). No consensus rule forbids repeating a `VoteFirst`; one would need new ledger state, since an account record holds only its current key. Reusing `K` is what must not happen: with the same `K`, the same `VoteFirst` and a different `VoteLast`, a pool leaf of one key is a main-region leaf of the other, so a reveal under one key makes the account's own selection under the other predictable.
 
 ### 4.2 Per-slot structure: steps
 
-Each slot covers one period and must supply a separate value for each step. All secret-derivation, in-slot, and Merkle-tree hashes are tweaked with the account address `I` and their exact position (slot index `i` and step/level index), and the four secret-bearing ones (`HScp`, `HSfp`, `HSch`, `HSfl`) also with `VoteFirst`, to eliminate both per-key and cross-account multi-target preimage loss while still fitting in a single 128-byte SHA-512/256 compression block (<= 109 bytes; max 111 bytes before padding). Binding the tree to `I` disallows sharing one Merkle root across multiple accounts.
+Each slot covers one period and must supply an independent secret for each of the 42 valid steps. All secret-derivation, step-leaf, in-slot internal, and outer Merkle-tree hashes are tweaked with the account address `I` and their exact position (slot index `i` and step/level/position index), and the two secret-bearing keygen hashes (`HSsp`, `HSsl`) also with `VoteFirst`, to eliminate both per-key and cross-account multi-target preimage loss. Every keygen, in-slot, outer-Merkle, pool-mapping, and seed hash fits in a single 128-byte SHA-512/256 compression block (`<= 110` bytes; maximum 111 bytes before 17-byte SHA-512 padding). Binding the tree to `I` disallows sharing one Merkle root across multiple accounts.
 
-**Ordered steps (propose, soft, cert, next_0 .. next_35)** use a hash chain of length N = 39:
-
-```
-c_N = top_i
-c_k = H("HSch" || I || enc64(VoteFirst) || enc64(i) || enc8(k) || c_{k+1})   k = N-1 .. 0
-```
-
-Ordered step `s` (0-indexed: propose = 0, soft = 1, cert = 2, next_j = 3 + j, used in `enc8(s)` for `HSso`/`HStb`) reveals chain value `c_k` at 1-indexed position `k = s + 1` (propose = 1, soft = 2, cert = 3, next_j = 4 + j). A verifier hashes `k` times to reach `c_0`. Revealing `c_k` exposes only lower-numbered (earlier) steps, never later ones.
-
-**Fast-recovery steps** must not sit on the chain: they fire every 300 seconds, interleaved with next-steps, so a chain position above the next-steps would expose all of them. They get three independent values instead.
-
-The slot's leaf commits to both:
+**Unbalanced 42-leaf in-slot mini-tree.** Within slot `i`, every valid step `s` gets its own independent leaf hash:
 
 ```
-fl_i[j]   = H("HSfl" || I || enc64(VoteFirst) || enc64(i) || enc8(j) || fr_i[j])   j in {Late, Redo, Down}
-f1_i      = H("HSf1" || I || enc64(i) || fl_i[Redo] || fl_i[Down])
-fr_root_i = H("HSf2" || I || enc64(i) || fl_i[Late] || f1_i)
-leaf_i    = H("HSsl" || I || enc64(i) || c_0 || fr_root_i)
+sl_{i, s} = H("HSsl" || I || enc64(VoteFirst) || enc64(i) || enc8(s) || val_{i, s})   (85 bytes)
 ```
 
-Internal nodes at level `lvl` (`1..d`) and index `pos` hash `H("HSnd" || I || enc8(lvl) || enc64(pos) || left || right)`. Full domain-separator table and formal security proofs are in [SECURITY.md](./SECURITY.md).
+The 42 step leaves (`3 + 3 + 4 + 32 = 42`, zero dummy leaves) are committed into a single unbalanced full binary tree of 41 internal nodes whose root at `(lvl = 0, pos = 0)` is the slot's Merkle leaf `leaf_i`. Using top-down numbering where the children of `(lvl, pos)` are `(lvl + 1, 2*pos)` and `(lvl + 1, 2*pos + 1)`, every internal node `(lvl, pos)` (`lvl in 0..8`, `pos in 0..255`) hashes:
 
-Steps 39 to 252 (next-steps beyond 35) have no chain position. Votes and bundles carrying such a step MUST be rejected in `unauthenticatedVote.wellFormed` and `unauthenticatedBundle.wellFormed`; go-algorand currently accepts every step up to 255. These steps are unreachable in practice (2^36 x 2 s is over 4,000 years), provided the timeout arithmetic does not overflow. go-algorand's `step.nextVoteRanges` (`agreement/types.go`) doubles a `time.Duration` (int64 nanoseconds) per step: `upper` wraps negative at `next_32`, about 272 years into a period, after which deadlines become negative or erratic and a node would advance through the remaining steps almost at once; around `next_54` the doubled interval wraps to exactly zero and the `% uint64(upper-lower)` in `player.go` panics. The integration MUST saturate `nextVoteRanges` (or stop advancing past `next_35`) so that the steps rejected here are genuinely unreachable.
+```
+inNode(lvl, pos) = H("HSin" || I || enc64(i) || enc8(lvl) || enc8(pos) || left || right)   (110 bytes)
+```
+
+```
+                        leaf_i (0, 0)
+                       /             \
+               (1, 0)                   (1, 1)
+              /      \                 /      \
+        Propose      Soft          Cert       (2, 3)
+         (2, 0)     (2, 1)        (2, 2)      /    \
+                                         (3, 6)    (3, 7)
+                                        /    \      /    \
+                                     Late  (4,13) (4,14) (4,15)
+                                    (4,12)  /  \    |      |
+                                         Redo Down Next   Next
+                                        (5,26)(5,27)0..3  4..35
+                                                   (4 lvs)(32 lvs)
+                                                   lvl 6  lvl 9
+```
+
+Exact leaf coordinates `(inDepth(s), inPos(s))` (where the `inDepth(s)` bits of `inPos(s)` from MSB to LSB give the path from root `(0, 0)` to the leaf):
+
+| Steps | Wire byte `s` | `inDepth(s)` | `inPos(s)` | Bit prefix |
+|---|---|---|---|---|
+| `Propose`, `Soft`, `Cert` | `0, 1, 2` | 2 | `0, 1, 2` | `00`, `01`, `10` |
+| `Late` | `253` | 4 | `12` | `1100` |
+| `Redo`, `Down` | `254, 255` | 5 | `26, 27` | `11010`, `11011` |
+| `Next_0 .. Next_3` | `3 .. 6` | 6 | `56 .. 59` (`56 + j`) | `1110` \|\| 2-bit `j` |
+| `Next_4 .. Next_35` | `7 .. 38` | 9 | `480 .. 511` (`480 + j - 4`) | `1111` \|\| 5-bit `j - 4` |
+
+Because every step sits at its own independent leaf, revealing a credential for any step never exposes any other step's secret — eliminating all cross-step leakage (within a period and across recovery-pool reuse). Frequent normal steps (`Propose`, `Soft`, `Cert`) sit at depth 2, fast-recovery steps sit at depths 4–5 (keeping worst-case `Down` bundles compact), early recovery steps `Next_0..3` sit at depth 6, and deep recovery steps `Next_4..35` sit at depth 9. Every internal node position in the in-slot tree is at most `255` and encodes losslessly in `enc8(pos)`.
+
+Outer Merkle tree internal nodes use bottom-up numbering: leaves sit at level `0` (`v_{0, i} = leaf_i`), internal nodes at level `lvl` (`1..d`) and index `pos` (`0..2^{d-lvl}-1`) hash `H("HSnd" || I || enc8(lvl) || enc64(pos) || left || right)` (109 bytes), and the root is `v_{d, 0}`. Full domain-separator table and formal security proofs are in [SECURITY.md](./SECURITY.md).
+
+Steps 39 to 252 (next-steps beyond 35) have no leaf in the in-slot tree. Votes and bundles carrying such a step MUST be rejected in `unauthenticatedVote.wellFormed` and `unauthenticatedBundle.wellFormed`; go-algorand currently accepts every step up to 255. These steps are unreachable in practice (2^36 x 2 s is over 4,000 years), provided the timeout arithmetic does not overflow. go-algorand's `step.nextVoteRanges` (`agreement/types.go`) doubles a `time.Duration` (int64 nanoseconds) per step: `upper` wraps negative at `next_32`, about 272 years into a period, after which deadlines become negative or erratic and a node would advance through the remaining steps almost at once; around `next_54` the doubled interval wraps to exactly zero and the `% uint64(upper-lower)` in `player.go` panics. The integration MUST saturate `nextVoteRanges` (or stop advancing past `next_35`) so that the steps rejected here are genuinely unreachable.
 
 *Alternatives considered:*
 
-- **Hybrid (independent `propose`/`soft`/`cert` + chain for `next_0..next_35`).** Placing `propose`, `soft`, and `cert` as three independent leaves at depth 2 of the slot eliminates `next`-to-normal cross-step leakage (both in-flight and across pool reuse) for +32 bytes on normal votes and stored certs (832 bytes at depth 23) and ~12% more keygen work (~56 vs 50 hashes/slot). Not chosen as the default because it adds a third in-slot structure and costs 32 bytes on every normal vote/cert for a leak that `step <= cert` already makes negligible.
-- **Full 42-leaf mini-tree (rejected).** Removes all cross-step leakage, but each leaf needs a secret-derivation hash, a leaf hash, and ~1 internal hash (~126 hashes/slot, ~2.5x keygen) and 6 in-slot siblings (+160 bytes on every normal vote and stored cert, 960 bytes at depth 23).
+- **Balanced 64-leaf mini-tree.** Same zero cross-step leakage and 126 hashes/slot (or more if padding dummies), but places every step at depth 6 — adding 128 bytes to every normal vote and stored certificate (`960` vs `832` bytes at `d = 23`), 32 bytes to every `Down` vote, and requiring 22 dummy leaves. The unbalanced 42-leaf tree keeps zero dummy leaves and puts `Propose`/`Soft`/`Cert` at depth 2, `Down` at depth 5, and `Next_0..3` at depth 6.
+- **39-step hash chain + 3-leaf FR tree.** Cuts keygen to ~50 hashes/slot (~2.5x faster) and trims 32 bytes from normal votes and stored certs (`800` vs `832` bytes at `d = 23`), but introduces cross-step leakage (any higher ordered step exposes all lower ordered steps, both in-period and across recovery-pool reuse — notably `Next_0` exposing `Propose`/`Soft`/`Cert`, and period-0 votes exposing `SeedOut`) and requires up to 39 chain hashes to verify `Next_35`.
+- **Hybrid (independent `Propose`/`Soft`/`Cert` + chain for `Next_0..Next_35`).** ~56 hashes/slot and the same 832-byte normal vote/cert size at `d = 23`, eliminating `Next`-to-normal and period-0 `SeedOut` leaks, but still leaks earlier `Next` steps across pool reuse and adds a third in-slot structure (chain + FR tree + top leaves). The unbalanced 42-leaf tree removes all cross-step leakage with one uniform tree structure and verifier loop for the cost of 2.5x keygen (~18 s on 8 arm64 cores at `R = 3M`).
 
 ### 4.3 Slot indexing: rounds and periods
 
@@ -104,11 +125,11 @@ M      = 2^d - R * P
 The tree is therefore always a full binary tree of `2^d = R x P + M` leaves (avoiding incomplete-tree hashing edge cases):
 
 - **Main region, R x P leaves.** Round `r`, period `p < P` uses index `(r - VoteFirst) x P + p`. These slots are used at most once.
-- **Pool region, M leaves.** Any period `p >= P` uses index `R x P + (uint256(H("HSpl" || address || enc64(r) || enc64(p))) mod M)`, interpreting the 32-byte hash as a big-endian unsigned integer.
+- **Pool region, M leaves.** Any period `p >= P` uses index `R x P + (uint256(H("HSpl" || root || enc64(r) || enc64(p))) mod M)`, interpreting the 32-byte hash as a big-endian unsigned integer.
 
 The floor `M_min` ensures short-lived keys still have multi-day stall endurance (since a stall consumes periods by wall-clock time rather than rounds). Filling `M` up to `2^d - R x P` turns unused tree capacity into extra pool endurance at zero credential-size cost; the trade-off is an up-to-2x keygen jump when `R x P + M_base` barely crosses a power of two, which keygen tooling can avoid by choosing `VoteLast` so `R x P + M_base` lands near a power of two.
 
-Pool indices are fixed by public data, so a participant cannot choose which leaf to use. Because the mapping is many-to-one, a pool slot can be used more than once over the key's life. Reuse cannot bias selection (the value was committed before either seed existed) but it makes that participant's selection predictable to anyone who saw the earlier reveal. Including the address means different participants collide at different times.
+Pool indices are fixed by public data, so a participant cannot choose which leaf to use. Because the mapping is many-to-one, a pool slot can be used more than once over the key's life. Reuse cannot bias selection (the value was committed before either seed existed) but it makes that participant's selection for the same step predictable to anyone who saw the earlier reveal. Hashing `root` binds pool assignments to the specific key registration, so different participants—and successive key registrations of the same participant—collide at different times.
 
 There is no exhaustion point and no fallback rule: secrecy in recovery periods degrades gradually as the pool fills (section 5).
 
@@ -132,62 +153,64 @@ Every consumer of the key MUST enforce these itself: keyreg evaluation, genesis 
 
 ### 4.5 Evaluation and verification
 
-To claim selection for (r, p, s), the participant publishes a credential made of 32-byte fields:
+To claim selection for `(r, p, s)`, the participant publishes a credential made of 32-byte fields:
 
-- `val`: the step value (`c_k` or `fr_i[j]`);
-- `sib_in`: the sibling data inside the slot, in this order:
+- `val`: the step secret `val_{i, s}`;
+- `in_sib[0 .. inDepth(s)-1]`: the `inDepth(s)` sibling digests along the in-slot authentication path from leaf `(inDepth(s), inPos(s))` up to `leaf_i` at `(0, 0)`, ordered bottom-up (`in_sib[0]` is the sibling at level `inDepth(s)`, walking up to `in_sib[inDepth(s)-1]` at level `1`);
+- `path[0 .. d-1]`: the `d` outer Merkle siblings from `leaf_i` to the root, bottom-up.
 
-| Step | `sib_in` | Fields |
-|---|---|---|
-| ordered (0..38) | `fr_root_i` | 1 |
-| Late | `f1_i`, `c_0` | 2 |
-| Redo | `fl_i[Down]`, `fl_i[Late]`, `c_0` | 3 |
-| Down | `fl_i[Redo]`, `fl_i[Late]`, `c_0` | 3 |
+**Canonical encoding.** The credential is the single byte string `val || in_sib[0..inDepth(s)-1] || path[0..d-1]` with no internal length prefixes. Its exact length is `(1 + inDepth(s) + d) x 32` bytes:
 
-- `path`: the `d` Merkle siblings from `leaf_i` to the root, bottom-up.
+| Steps | `inDepth(s)` | Total 32-byte fields | Bytes at `d = 19` | Bytes at `d = 23` | Bytes at `d = 26` |
+|---|---|---|---|---|---|
+| `Propose`, `Soft`, `Cert` (`0..2`) | 2 | `3 + d` | 704 | 832 | 928 |
+| `Late` (`253`) | 4 | `5 + d` | 768 | 896 | 992 |
+| `Redo`, `Down` (`254, 255`) | 5 | `6 + d` | 800 | 928 | 1,024 |
+| `Next_0 .. Next_3` (`3..6`) | 6 | `7 + d` | 832 | 960 | 1,056 |
+| `Next_4 .. Next_35` (`7..38`) | 9 | `10 + d` | 928 | 1,056 | 1,152 |
 
-**Canonical encoding.** The credential is the single byte string `val || sib_in || path` with no internal length prefixes. Its length is exactly `(2 + d) x 32` bytes for ordered steps, `(3 + d) x 32` for Late, and `(4 + d) x 32` for Redo and Down. Any other length is rejected.
+Any other length is rejected.
 
-The verifier:
+The verifier runs a single uniform opening check for every valid step:
 
-1. rejects unless the voter's key satisfies the key-validity rules of section 4.4, `VoteFirst <= r <= VoteLast`, `s` is in `{0..38, 253, 254, 255}`, and the credential has the exact length for `(s, d)`;
-2. computes the slot index from (r, p) and the voter's address;
-3. recomputes `leaf_i` from the revealed value and checks the path against the registered root;
-4. computes `out = H("HSso" || value || address || Q || enc64(r) || enc64(p) || enc8(s))`, where `Q` is the seed from round r - 2 (the root itself is also bound to `address`, so accounts cannot share a Merkle root);
-5. runs the existing stake-weighted sortition on `out`. For the `propose` step with weight `w >= 1`, proposal tie-breaking computes `min_{iter=1..w} H("HStb" || value || address || Q || enc64(r) || enc64(p) || enc8(s) || enc64(iter))` — domain-separated from `out`, matching `Credential.lowestOutput` in go-algorand so tie-breaking is not biased by selection.
+1. rejects unless the voter's key satisfies the key-validity rules of section 4.4, `VoteFirst <= r <= VoteLast`, `s` is in `{0..38, 253, 254, 255}`, and the credential has exact length `(1 + inDepth(s) + d) x 32`;
+2. computes the slot index `i` from `(r, p)` and the voter's registered root (`HSpl` when `p >= P`);
+3. computes `cur = H("HSsl" || I || enc64(VoteFirst) || enc64(i) || enc8(s) || val)`, then walks up `k = 0 .. inDepth(s) - 1` from `(lvl = inDepth(s), pos = inPos(s))` using `in_sib[k]` and `HSin` (placing `cur` on the left if `pos` is even and on the right if odd, hashing at parent `(lvl - 1, pos / 2)`) to obtain `leaf_i'`, then walks up `lvl = 1 .. d` from `(leaf_i', i)` using `path[lvl - 1]` and `HSnd` and checks equality with the registered root;
+4. computes `out = H("HSso" || val || I || Q || enc64(r) || enc64(p) || enc8(s))`, where `Q` is the seed from round `r - 2` (the root itself is also bound to `I`, so accounts cannot share a Merkle root);
+5. runs the existing stake-weighted sortition on `out`. For the `propose` step with weight `w >= 1`, proposal tie-breaking computes `min_{iter=1..w} H("HStb" || val || I || Q || enc64(r) || enc64(p) || enc8(s) || enc64(iter))` — domain-separated from `out`, matching `Credential.lowestOutput` in go-algorand so tie-breaking is not biased by selection.
 
 Steps 1 to 3 do not involve `Q`; [SECURITY.md](./SECURITY.md) calls them `VerifyOpening`.
 
-Leaf, chain and internal-node hashes use distinct 4-byte `HS*` domain separators with fixed-length encodings ([SECURITY.md](./SECURITY.md)).
+Secret-derivation, step-leaf, in-slot, outer-Merkle, pool, and output hashes use 8 distinct 4-byte `HS*` domain separators with fixed-length encodings ([SECURITY.md](./SECURITY.md)).
 
 ### 4.6 Seed computation
 
-Today the proposer publishes a second VRF proof (`SeedProof`), evaluated over `"SD" || Q_{r-2}` alone and independent of the proposal credential, with `alpha = H("PS" || msgpack({addr, vrf}))` for original period 0 and `alpha = H("SD" || Q_{r-2})` otherwise. This design keeps the structure but replaces that second VRF with the period-0 propose secret already committed in slot (r, 0):
+Today the proposer publishes a second VRF proof (`SeedProof`), evaluated over `"SD" || Q_{r-2}` alone and independent of the proposal credential, with `alpha = H("PS" || msgpack({addr, vrf}))` for original period 0 and `alpha = H("SD" || Q_{r-2})` otherwise. This design keeps the structure but replaces that second VRF with the period-0 propose secret already committed in slot `(r, 0)`:
 
-- **Original period 0:** `alpha = H("PS" || msgpack({addr: I, vrf: H("HSsd" || c_1 || I || Q_{r-2} || enc64(r))}))` (matching `abft-messages.md`'s abstract `H(I || vrf)` notation, with `vrf` encoded as a 32-byte digest rather than ECVRF's 64-byte `VrfOutput`), where `I` is the proposer's address and `c_1` is its propose-step value for slot (r, 0). No separate slot or second secret is needed.
+- **Original period 0:** `alpha = H("PS" || msgpack({addr: I, vrf: H("HSsd" || val || I || Q_{r-2} || enc64(r))}))` (matching `abft-messages.md`'s abstract `H(I || vrf)` notation, with `vrf` encoded as a 32-byte digest rather than ECVRF's 64-byte `VrfOutput`), where `I` is the proposer's address and `val = val_{i(r,0), Propose}` is its propose-step secret for slot `(r, 0)`. No separate slot or second secret is needed.
 - **Original period > 0:** unchanged; `alpha = H("SD" || Q_{r-2})`, no proposer input.
-- The rule keys on the proposal's *original* period, as in go-algorand. Because `unauthenticatedProposal` is validated standalone (`verifyProposer`), its `PriorVote` is replaced by the re-proposer's vote in later periods, and resync broadcasts omit `PriorVote`, `unauthenticatedProposal` still carries the slot-(r, 0) opening (`c_1`, its in-slot sibling, and Merkle path) in place of `SeedProof` when `OriginalPeriod == 0`. Under hash-based sortition, `verifyProposer` must also read `VoteFirstValid` and `VoteLastValid` from `proposerRecord`, apply the key-validity rules of section 4.4, and run `VerifyOpening` on the slot opening. Vote verification needs the same rules: `agreement/vote.go` today skips the upper bound when `VoteLastValid == 0`.
-- The opening is not malleable. `proposalValue.EncodingDigest` hashes `unauthenticatedProposal` including this field, and there is exactly one valid opening per (key, r, 0) unless a hash collision is found ([SECURITY.md](./SECURITY.md), Corollary 1).
-- A re-proposal's seed input still rests on an agreement rule, not on `verifyProposer` alone. Today, `verifyProposer` does not check that `OriginalProposer` was selected in period 0, and under this scheme the slot-(r, 0) opening of any account that cast an ordered-step vote in period 0 is public. Under hash-based sortition, `verifyProposer` MUST run sortition on the opened `c_1` (with `Q_{r-2}` and `OriginalProposer`'s balance at `BalanceRound(r)`) and reject the proposal unless `OriginalProposer` has propose weight >= 1. Under ECVRF a fabricated seed input needs the account's VRF key; here it needs only an opening that is public for every account that voted in period 0, so without this check any period-0 voter could be named. The check is cheap and possible here because the seed opening is the proposal credential, which is not true of ECVRF's separate `SeedProof`. It narrows fabrication to accounts actually selected to propose in period 0; preventing a fabricated re-proposal naming one of those selected accounts from being committed still relies on `issueSoftVote` soft-voting a re-proposal only when it equals the value that reached a next-vote quorum in the previous period (`agreement/player.go`), so that rule must be preserved.
-- Re-randomisation is unchanged: the final seed hashes `alpha` with the history digest (`Q = H("PS" || msgpack({alpha, hist}))`), where `hist` is the digest of block r - 160 in rounds with `r mod 160 < 2` and zero otherwise.
+- The rule keys on the proposal's *original* period, as in go-algorand. Because `unauthenticatedProposal` is validated standalone (`verifyProposer`), its `PriorVote` is replaced by the re-proposer's vote in later periods, and resync broadcasts omit `PriorVote`, `unauthenticatedProposal` still carries the slot-`(r, 0)` `Propose` opening (`val`, its 2 in-slot siblings, and `d`-element Merkle path: `(3 + d) x 32` bytes, i.e., 832 bytes at `d = 23` and 928 bytes at `d = 26`) in place of `SeedProof` when `OriginalPeriod == 0`. Under hash-based sortition, `verifyProposer` must also read `VoteFirstValid` and `VoteLastValid` from `proposerRecord`, apply the key-validity rules of section 4.4, and run `VerifyOpening` on the slot opening. Vote verification needs the same rules: `agreement/vote.go` today skips the upper bound when `VoteLastValid == 0`.
+- The opening is not malleable. `proposalValue.EncodingDigest` hashes `unauthenticatedProposal` including this field, and there is exactly one valid opening per `(key, r, 0, Propose)` unless a hash collision is found ([SECURITY.md](./SECURITY.md), Corollary 1).
+- Because `Propose` sits at an independent leaf of the in-slot mini-tree, period-0 `Soft`, `Cert`, `Next`, `Late`, `Redo`, and `Down` votes never expose `val_{i(r,0), Propose}` or `SeedOut` — matching ECVRF's secrecy for unselected and silent accounts. Even so, under hash-based sortition `verifyProposer` MUST also run sortition on the opened `val` (with `Q_{r-2}` and `OriginalProposer`'s balance at `BalanceRound(r)`) and reject the proposal unless `OriginalProposer` has propose weight >= 1. The check is cheap (one `HSso` hash, possible here because the seed opening is the proposal credential, unlike ECVRF's separate `SeedProof`) and provides clean defense-in-depth against maliciously disclosed or leaked openings of unselected accounts. For accounts actually selected to propose in period 0 whose opening was broadcast, preventing a fabricated re-proposal naming them from being committed still relies on `issueSoftVote` soft-voting a re-proposal only when it equals the value that reached a next-vote quorum in the previous period (`agreement/player.go`), so that rule must be preserved.
+- Re-randomisation is unchanged: the final seed hashes `alpha` with the history digest (`Q = H("PS" || msgpack({alpha, hist}))`), where `hist` is the digest of block `r - 160` in rounds with `r mod 160 < 2` and zero otherwise.
 
 The proposer's only influence remains withholding its proposal.
 
 ### 4.7 Network message limits
 
-Credentials are up to twelve times larger than an ECVRF proof, so the limits that cover them change. The measurements behind these values are in section 6.
+Credentials are up to 14.4 times larger than an ECVRF proof, so the limits that cover them change. The measurements behind these values are in section 6.
 
 | Limit | Today | New value |
 |---|---|---|
 | `network.MaxMessageLength` | 6 MiB | 10 MiB (10,485,760) |
 | `VoteBundleTagMaxSize` | 6 MiB | 10 MiB (10,485,760) |
 | `TopicMsgRespTagMaxSize` (`TS`, websocket block-service response) | 6 MiB | 10 MiB (10,485,760) |
-| `AgreementVoteTagMaxSize`, `VotePackedTagMaxSize` | 1,228 | `UnauthenticatedVoteMaxSize()` with a credential field bounded at `(4 + 26) * 32 = 960` bytes: 2,028 |
-| `ProposalPayloadTagMaxSize` | 5,250,618 | `TransmittedPayloadMaxSize()` with the same credential bound and a seed opening bounded at `(2 + 26) * 32 = 896` bytes: 5,252,154 |
+| `AgreementVoteTagMaxSize`, `VotePackedTagMaxSize` | 1,228 | `UnauthenticatedVoteMaxSize()` with a credential field bounded at `(10 + 26) * 32 = 1,152` bytes: 2,220 |
+| `ProposalPayloadTagMaxSize` | 5,250,618 | `TransmittedPayloadMaxSize()` with the same credential bound (`1,152` bytes) and a seed opening bounded at `(3 + 26) * 32 = 928` bytes: 5,252,378 |
 
-- The credential and seed-opening fields MUST carry an `allocbound` equal to the byte counts above, so that a decoder rejects an oversize field before allocating. The exact length for the key's depth is then enforced by the verifier (section 4.5).
+- The credential and seed-opening fields MUST carry an `allocbound` equal to the byte counts above (`1,152` and `928` bytes), so that a decoder rejects an oversize field before allocating. The exact length for the key's depth and step is then enforced by the verifier (section 4.5).
 - Raising `network.MaxMessageLength` does not loosen any other message type. go-algorand enforces a per-tag limit on every received message (`Tag.MaxMessageSize()` in `protocol/tags.go`, applied in `wsPeer.readLoop`; unknown tags get 0), so only the two tags raised to 10 MiB above (`VB` / `VoteBundleTagMaxSize` and `TS` / `TopicMsgRespTagMaxSize`) can use the extra room above 6 MiB (`network.MaxMessageLength` is a connection-level limit, not a tag, and `AV`/`VP`/`PP` remain below 6 MiB). Peak per-peer read buffering rises from 6 to 10 MiB.
-- 10 MiB is the value `fetcherMaxBlockBytes` already allows for HTTP block fetches. It covers the largest message in section 6, a Down bundle at depth 26 in which every vote is an equivocation (8.07 MiB), and a full block with a weight-1 certificate (6.31 MiB).
+- 10 MiB is the value `fetcherMaxBlockBytes` already allows for HTTP block fetches. It covers the largest message in section 6 — a `Down` bundle at depth 26 in which every vote is an equivocation (`8.35 MiB`), as well as an all-equivocation `Next_4..35` bundle at depth 26 (`7.49 MiB`) and a full block with a weight-1 certificate (`6.34 MiB`).
 - Nodes disconnect peers that send messages above their limit. The raised limits MUST therefore ship in a release that precedes the consensus upgrade enabling hash sortition, and that upgrade MUST NOT be supported by any release still carrying the old limits.
 - The vote and proposal-payload values are fixed by `TestMaxSizesCorrect` and are to be re-read from the generated msgp code at integration time; the figures here assume no other change to those types.
 
@@ -202,7 +225,7 @@ After `n` overflow periods, the expected fraction of pool slots touched is about
 
 The tables are engineering estimates of pool occupancy, not security bounds:
 
-- They overstate exposure for small accounts. A touched slot is predictable only for a participant that revealed a step value there, which requires having been selected in the earlier period. They do not overstate it much for large-stake accounts: an account holding a large share of stake is selected for next-votes in almost every period, so it reveals in nearly every pool slot it touches. Because any next-step reveal also exposes the slot's propose value (section 7, chain ordering leak), predictable proposers after pool reuse are concentrated among the highest-stake accounts, which are also the likeliest proposers.
+- They overstate exposure, and do so differently by step. Because every step in a slot has an independent secret (zero cross-step leakage), only **same-step** pool collisions apply: revealing `Next_0` on an earlier use of a pool leaf never exposes `Propose`, `Soft`, or `Cert` on a later use of that leaf. Exposure therefore requires having been selected for the *same* step on the earlier use of that pool leaf. Large-stake accounts still reveal `Next_0` (and other large-committee steps) in most recovery periods, so their `Next_0` selection is predictable on reuse, whereas `Propose` exposure (committee size 20) is far smaller — a participant's `Propose` secret on a pool leaf is exposed only if it was actually selected to propose on the earlier use of that leaf.
 - They assume a period chosen in advance. Pool indices are public, so an adversary can compute which future (r, p) collide for which account and, to the extent it controls how many periods a round takes, steer towards them.
 - The quantity that matters for consensus is the fraction of online stake whose selection is predictable in a given period. That is not analysed here (section 8).
 
@@ -231,43 +254,45 @@ Behaviour of the recommended Balanced constants (`P = 2`, `ρ = 6`, `M_min = 2^1
 
 ## 6. Costs
 
-**Key generation.** About 50 hashes per slot (chain, fast-recovery values, leaf, tree node). Measured with `openssl speed` on a 2.1 GHz Xeon, one core, 64-byte inputs: SHA-512/256 about 3.2M hashes/s, BLAKE2b about 3.8M, SHA-256 with SHA-NI about 6.1M.
+**Key generation.** 126 hashes per slot: 42 `HSsp` + 42 `HSsl` + 41 `HSin` = 125 in-slot hashes, plus ~1 `HSnd` outer Merkle tree hash (all single-block SHA-512/256 calls, `<= 110` bytes). Measured with `openssl speed` on a 2.1 GHz Xeon, one core, 64-byte inputs: SHA-512/256 about 3.2M hashes/s, BLAKE2b about 3.8M, SHA-256 with SHA-NI about 6.1M.
 
-| Preset (at R = 3M) | Hashes | One core, SHA-512/256 |
-|---|---|---|
-| Lean | ~210M | ~65 s |
-| Balanced | ~420M | ~130 s |
-| Heavy | ~840M | ~260 s |
+| Preset (at R = 3M) | Leaves (`2^d`) | Hashes | One core, SHA-512/256 |
+|---|---|---|---|
+| Lean | 4.19M (`2^22`) | ~528M | ~165 s |
+| Balanced | 8.39M (`2^23`) | ~1.06B | ~330 s (~5.5 min) |
+| Heavy | 16.78M (`2^24`) | ~2.11B | ~660 s (~11 min) |
 
-For Balanced across lifetimes: ~8 s at `R = 100k`, ~130 s at `R = 3M`, ~17.5 min at `R = 16.78M` on one core. The work parallelises almost linearly.
+For Balanced across lifetimes (`126 x 2^d` hashes): ~66M hashes (~21 s) at `R = 100k` (`2^19`), ~1.06B (~5.5 min) at `R = 3M` (`2^23`), and ~8.46B (~44 min) at `R = 16.78M` (`2^26`) on one Xeon core. The work parallelises almost linearly.
 
-Measured with the reference implementation in [ref/](./ref/) (Go standard-library SHA-512/256, Apple arm64 core with SHA-512 instructions), Balanced: 4.2 s at `R = 100k` and 64 s at `R = 3M` on one core, 9.3 s at `R = 3M` on eight cores. That is about 6.5M hashes/s per core, twice the Xeon estimate above.
+Measured with the reference implementation in [ref/](./ref/) (Go standard-library SHA-512/256, `go1.27.4 linux/arm64`, 8 cores with SHA-512 instructions): `BenchmarkSlot` runs at `13.7 µs/slot` (`0 allocs/op`). For Balanced: `8.1 s` on one core and `1.1 s` on 8 cores at `R = 100k` (`d = 19`), and `17.7 s` on 8 cores (~129 s / ~2.1 min single-core; ~8.2M hashes/s per core) at `R = 3M` (`d = 23`).
 
-**Storage.** The 32-byte master seed, plus an optional cache of subtree roots (256 KB for Balanced at `R = 3M` with 1,024-leaf subtrees). Rebuilding one subtree to produce a path takes on the order of 50,000 hashes, tens of milliseconds.
+**Storage.** The 32-byte master seed, plus an optional cache of subtree roots (256 KB for Balanced at `R = 3M` with 1,024-leaf subtrees). Rebuilding one 1,024-leaf subtree to produce a path takes ~128,000 hashes, still tens of milliseconds (~14 ms on arm64, ~40 ms on Xeon).
 
-**Credential size.** 32 bytes for the revealed value, 32 bytes of in-slot sibling data for ordered steps (64 bytes for Late, 96 bytes for Redo and Down), and 32 bytes per tree level. At depth 23 that is 800 bytes for ordered steps (including stored cert votes) and 864 bytes for Redo and Down; at depth 26, 896 and 960 bytes. An ECVRF proof is 80 bytes.
+**Credential size.** 32 bytes for the revealed value, `inDepth(s) x 32` bytes of in-slot sibling data (64 bytes for `Propose`/`Soft`/`Cert`, 128 bytes for `Late`, 160 bytes for `Redo`/`Down`, 192 bytes for `Next_0..3`, 288 bytes for `Next_4..35`), and `d x 32` bytes for the outer Merkle path. At depth 23 that is 832 bytes for `Propose`/`Soft`/`Cert` (including stored cert votes), 896 bytes for `Late`, 928 bytes for `Redo`/`Down`, 960 bytes for `Next_0..3`, and 1,056 bytes for `Next_4..35`; at depth 26, 928 bytes for normal votes/certs, 1,024 bytes for `Redo`/`Down`, 1,056 bytes for `Next_0..3`, and 1,152 bytes for `Next_4..35`. An ECVRF proof is 80 bytes.
 
 **Message-size limits.** Measured against go-algorand `b0c762393` by encoding the agreement wire types with the 80-byte proof replaced by a credential ([ref/_go-algorand/](./ref/_go-algorand/), `mise run sizes`). The "Today" column is the same worst case with 80-byte proofs; its vote and all-equivocation figures are derived from the measured per-vote overheads. Bundle figures are the worst case in which every voter has weight 1, so a bundle holds as many votes as its threshold. `VoteBundleTagMaxSize` and `network.MaxMessageLength` are both 6 MiB (6,291,456 bytes).
 
 | | Today | d = 19 | d = 23 | d = 26 |
 |---|---|---|---|---|
-| Largest encoded vote (Down) | 591 B | 1,248 B | 1,376 B | 1,472 B |
-| `UnauthenticatedVoteMaxSize()` (msgp bound) | 1,228 | 1,804 | 1,932 | 2,028 |
-| `TransmittedPayloadMaxSize()` (msgp bound) | 5,250,618 | +1,088 | +1,344 | +1,536 |
-| Cert bundle, 1,112 votes | 0.44 MiB | 1.07 MiB | 1.21 MiB | 1.31 MiB |
-| Soft bundle, 2,267 votes | 0.90 MiB | 2.18 MiB | 2.46 MiB | 2.67 MiB |
-| Next bundle, 3,838 votes | 1.52 MiB | 3.69 MiB | 4.16 MiB | 4.51 MiB |
-| Down bundle, 4,560 votes | 1.81 MiB | 4.67 MiB | 5.22 MiB | 5.64 MiB |
-| Down bundle, every vote an equivocation | 4.24 MiB (derived) | 7.09 MiB | 7.65 MiB | 8.07 MiB |
-| Full block (5 MiB) plus cert bundle | 5.44 MiB | 6.07 MiB | 6.21 MiB | 6.31 MiB |
+| Largest encoded vote (`Next_4..35`; Today: `Down`) | 591 B | 1,439 B | 1,567 B | 1,663 B |
+| `UnauthenticatedVoteMaxSize()` (msgp bound) | 1,228 | 1,996 | 2,124 | 2,220 |
+| `TransmittedPayloadMaxSize()` (msgp bound) | 5,250,618 | +1,312 | +1,568 | +1,760 |
+| Cert bundle, 1,112 votes | 0.44 MiB | 1.10 MiB | 1.24 MiB | 1.34 MiB |
+| Soft bundle, 2,267 votes | 0.90 MiB | 2.25 MiB | 2.53 MiB | 2.74 MiB |
+| `Next_0..3` bundle, 3,838 votes | 1.52 MiB | 4.28 MiB | 4.75 MiB | 5.10 MiB |
+| `Next_4..35` bundle, 3,838 votes | 1.52 MiB | 4.63 MiB | 5.10 MiB | 5.45 MiB |
+| Down bundle, 4,560 votes | 1.81 MiB | 4.94 MiB | 5.50 MiB | 5.92 MiB |
+| `Next_4..35` bundle, every vote an equivocation | 3.57 MiB (derived) | 6.67 MiB | 7.14 MiB | 7.49 MiB |
+| Down bundle, every vote an equivocation | 4.24 MiB (derived) | 7.37 MiB | 7.93 MiB | 8.35 MiB |
+| Full block (5 MiB) plus cert bundle | 5.44 MiB | 6.10 MiB | 6.24 MiB | 6.34 MiB |
 
 What follows from the table:
 
-- **Single votes.** `AgreementVoteTagMaxSize` and `VotePackedTagMaxSize` are pinned by `TestMaxSizesCorrect` to the msgp bound and rise from 1,228 to at most 2,028. The msgp bound for a fixed byte array counts two bytes per element, which is why today's bound is so far above a real vote; a variable-length credential field is bounded at its length plus a 5-byte prefix.
-- **Proposal payloads.** `ProposalPayloadTagMaxSize` rises by at most 1,536 bytes: the period-0 opening replaces `SeedProof`, and `PriorVote` carries a credential.
-- **Bundles without equivocation fit** under 6 MiB at every depth. The tightest is Down at depth 26, with 0.36 MiB to spare.
-- **Bundles with equivocation can exceed 6 MiB.** Each equivocation vote costs 558 bytes more than a plain vote (a second signature and two proposal values). `makeBundle` packs plain votes first and adds equivocation votes only to reach the threshold. A weight-1 Down bundle exceeds the limit once it holds more than 675 equivocation votes at depth 26 (15% of the threshold), 1,460 at depth 23 (32%), or 2,506 at depth 19 (55%). A weight-1 Next bundle exceeds it above 2,793 at depth 26 and never at depth 19. Under the 80% honest-stake assumption the depth-23 and depth-19 cases need more equivocating weight than the adversary is expected to hold; the depth-26 Down case does not.
-- **Block plus certificate exceeds 6 MiB at every depth** when a full block meets a weight-1 certificate. The websocket block service answers a `UniEnsBlockReq` with both in one `TS` message, limited by `TopicMsgRespTagMaxSize` and `MaxMessageLength`, both 6 MiB. The HTTP block fetcher allows 10 MiB (`fetcherMaxBlockBytes`) and is not affected. With a full block, 1.0 MiB is left for the certificate, which holds about 1,039 weight-1 votes at depth 19, 922 at depth 23 and 850 at depth 26, against a threshold of 1,112.
+- **Single votes.** `AgreementVoteTagMaxSize` and `VotePackedTagMaxSize` are pinned by `TestMaxSizesCorrect` to the msgp bound and rise from 1,228 to at most 2,220. The msgp bound for a fixed byte array counts two bytes per element, which is why today's bound is so far above a real vote; a variable-length credential field is bounded at its length plus a 5-byte prefix.
+- **Proposal payloads.** `ProposalPayloadTagMaxSize` rises by at most 1,760 bytes (to 5,252,378): the period-0 `Propose` opening (928 bytes at `d = 26`) replaces `SeedProof`, and `PriorVote` carries a credential (up to 1,152 bytes).
+- **Bundles without equivocation fit** under 6 MiB at every depth. The tightest is `Down` at depth 26 (`5.92 MiB`, with `0.08 MiB` to spare), followed by `Next_4..35` at depth 26 (`5.45 MiB`).
+- **Bundles with equivocation can exceed 6 MiB.** Each equivocation vote costs 558 bytes more than a plain vote (a second signature and two proposal values). `makeBundle` packs plain votes first and adds equivocation votes only to reach the threshold. A weight-1 `Down` bundle exceeds 6 MiB once it holds more than 152 equivocation votes at depth 26 (3.3% of the 4,560 threshold), 937 at depth 23 (21%), or 1,983 at depth 19 (43%). A weight-1 `Next_0..3` bundle exceeds it above 1,693 at depth 26 (44%), 2,353 at depth 23 (61%), or 3,234 at depth 19 (84%); `Next_4..35` exceeds it above 1,033 at depth 26 (27%), 1,693 at depth 23 (44%), or 2,573 at depth 19 (67%). Under the 80% honest-stake assumption, the depth-19 `Down` and all `Next` cases need more equivocating weight than the adversary is expected to hold; the depth-26 `Down` case does not (and depth-23 `Down` sits right at the boundary).
+- **Block plus certificate exceeds 6 MiB at every depth** when a full block meets a weight-1 certificate. The websocket block service answers a `UniEnsBlockReq` with both in one `TS` message, limited by `TopicMsgRespTagMaxSize` and `MaxMessageLength`, both 6 MiB. The HTTP block fetcher allows 10 MiB (`fetcherMaxBlockBytes`) and is not affected. With a full block, 1.0 MiB is left for the certificate, which holds about 1,007 weight-1 votes at depth 19, 896 at depth 23 and 828 at depth 26, against a threshold of 1,112.
 
 Section 4.7 therefore raises `network.MaxMessageLength`, `VoteBundleTagMaxSize` and `TopicMsgRespTagMaxSize` to 10 MiB. That covers every row of the table without changing the certificate format or lowering the maximum depth. Path deduplication inside bundles then becomes a bandwidth optimisation and is not needed for correctness.
 
@@ -275,14 +300,14 @@ All-weight-1 committees are far from typical; a typical bundle has about 500 dis
 
 Canonical consensus votes and certificates remain self-contained (full paths), with typical sizes reduced outside consensus:
 
-- **Gossip (transport layer).** go-algorand already runs stateful per-peer vote compression (`network/vpack`, `VP` tag) that reduces a normal vote from ~468 bytes to ~155 bytes. `vpack`'s per-connection table can cache each sender's last path. When `new_path` has the same length `d` as `cached_path`, the sender compares them from the top (root) down to find their longest common suffix (at most 26 digest comparisons), sets `n` to the number of differing bottom hashes, and transmits a delta frame carrying the one-byte count `n` and `new_path[0..n-1]`; the receiver rebuilds the path as `new_path[0..n-1] ++ cached_path[n..d-1]`. Neither sender nor receiver needs the leaf index or ledger state, which keeps `vpack` a pure transport codec usable by relays forwarding other validators' votes. Full-path frames (sent on a cache miss or when `d` changes on key rotation) are distinguished from delta frames on the wire so the receiver resets its cached path and depth `d`. Costs:
-  - Same slot (same round and period, a different step): `n = 0`, so 64 bytes of credential plus the count.
-  - The next round's period-0 slot at `P = 2`: three path hashes on average, about 160 bytes of credential.
+- **Gossip (transport layer).** go-algorand already runs stateful per-peer vote compression (`network/vpack`, `VP` tag) that reduces a normal vote from ~468 bytes to ~155 bytes. `vpack`'s per-connection table can cache each sender's last outer Merkle path. When `new_path` has the same length `d` as `cached_path`, the sender compares them from the top (root) down to find their longest common suffix (at most 26 digest comparisons), sets `n` to the number of differing bottom hashes, and transmits a delta frame carrying the one-byte count `n` and `new_path[0..n-1]`; the receiver rebuilds the path as `new_path[0..n-1] ++ cached_path[n..d-1]`. Neither sender nor receiver needs the leaf index or ledger state, which keeps `vpack` a pure transport codec usable by relays forwarding other validators' votes. Full-path frames (sent on a cache miss or when `d` changes on key rotation) are distinguished from delta frames on the wire so the receiver resets its cached path and depth `d`. Costs:
+  - Same slot (same round and period, a different step): `n = 0`, sending `val` plus `in_sib` and the count byte — 96 bytes + count for `Propose`/`Soft`/`Cert`, 160 bytes for `Late`, 192 bytes for `Redo`/`Down`, 224 bytes for `Next_0..3`, and 320 bytes for `Next_4..35`.
+  - The next round's period-0 slot at `P = 2`: three outer path hashes on average, about 192 bytes of credential for `Propose`/`Soft`/`Cert`.
   - There is no worst-case saving. Adjacent leaves on either side of an aligned subtree boundary (for example `2^22 - 1` and `2^22`) need the full path, and pool slots are effectively random. A cache miss or a key rotation that changes `d` also falls back to a full-path frame.
   - Memory and hit rate. `vpack`'s stateful tables are fixed-size 2-way set-associative LRU tables (`network/vpack/lru_table.go`), sized by `StatefulVoteCompressionTableSize` (default 2,048 entries per peer). A path cache keyed the same way holds `d x 32` bytes per entry: about 1.5 MB per peer per direction at depth 23 and 1.7 MB at depth 26, so roughly 3 MB per connection with both encoder and decoder. A relay with a few hundred peers would need several hundred MB to about a GB for path caches. When a connection carries more distinct voters than the table holds, entries are evicted and those votes fall back to the full path, so the saving shrinks on busy relays. The table size trades memory against hit rate and should be set from measurements once the codec extension exists (section 8).
-- **Stored certificates.** A typical cert bundle (~500 distinct voters) grows from ~190 KB to ~550 KB (~2.9x). Non-archival nodes prune old rounds (~1,000 rounds retained, ~550 MB) and sync via catchpoints and State Proofs. For archival storage and range catchup, batching consecutive certificates (e.g., per 256-round State Proof interval) and deduplicating repeated upper Merkle paths per active voter recovers ~50-70% of the overhead without changing the canonical certificate format; historical cert bundles can also be pruned once superseded by State Proofs.
+- **Stored certificates.** A typical cert bundle (~500 distinct voters) grows from ~190 KB to ~570 KB (~566 KB at `d = 23`, ~3.0x). Non-archival nodes prune old rounds (~1,000 rounds retained, ~570 MB) and sync via catchpoints and State Proofs. For archival storage and range catchup, batching consecutive certificates (e.g., per 256-round State Proof interval) and deduplicating repeated upper Merkle paths per active voter recovers ~50-70% of the overhead without changing the canonical certificate format; historical cert bundles can also be pruned once superseded by State Proofs.
 
-**Verification.** At most about 40 chain hashes plus about 25 tree hashes: roughly 20 microseconds at the Xeon rate above. Measured with the reference implementation at depth 19 on the arm64 core: 3.2 microseconds for a proposal credential, 3.4 for cert, 3.3 for Down, and 8.4 for `next_35`, the longest chain. The iVRF paper reports 0.02 ms for evaluation and verification, faster than ECVRF.
+**Verification.** At most 10 in-slot hashes (`HSsl` + up to 9 `HSin`) plus `d` outer Merkle hashes (up to 26 `HSnd`), plus `HSso` (and `HSpl` in pool periods): 27 hashes for normal votes at `d = 23` and at most 38 hashes at `d = 26` — roughly 8–12 microseconds at the Xeon rate above. Measured with the reference implementation at depth 19 on the arm64 core: 2.7 microseconds for `Propose` and `Cert`, 3.0 for `Down`, 3.2 for `Next_0`, and 3.6 for `Next_35` — faster than a 39-step hash chain (which took 8.4 microseconds for `Next_35`). The iVRF paper reports 0.02 ms for evaluation and verification, faster than ECVRF.
 
 ## 7. Security considerations
 
@@ -290,9 +315,9 @@ Canonical consensus votes and certificates remain self-contained (full paths), w
 - **Key rotation.** Each registration uses a fresh master seed, and `VoteFirst` is bound into every secret-bearing hash (section 4.1). The ROM pseudorandomness theorem in [SECURITY.md](./SECURITY.md) covers any number of registrations per account, including ones that repeat `(I, VoteFirst)`. The QROM theorem covers overlapping registrations with distinct `VoteFirst`; for repeated `(I, VoteFirst)` it is a proof sketch. Reusing a master seed is outside it and harms only the account that does so.
 - **Secrecy before reveal.** Unselected participants reveal nothing. Paths expose only hashes of neighbouring leaves.
 - **Grinding at registration.** Prevented by the balance lookback, as today.
-- **Predictability from pool reuse.** Estimated, not bounded, by the tables in section 5, and limited to participants who revealed in the earlier use.
+- **Step independence (no cross-step leakage).** Every step in a slot has an independent secret committed under its own leaf of the unbalanced 42-leaf in-slot mini-tree. Revealing any step's credential never exposes any other step's secret: out-of-order steps (`Cert` before `Soft`), concurrent `Propose`/`Soft` handling, period-0 votes (`Soft`/`Cert`/`Next` vs. `SeedOut`), and cross-step recovery-pool collisions (e.g., revealing `Next_0` on an earlier use of a pool leaf) all leave every other step completely unexposed. Only **same-step** recovery-pool collisions remain (section 5).
+- **Predictability from pool reuse.** Estimated, not bounded, by the tables in section 5, and limited to participants who revealed the *same* step in the earlier use of that pool leaf.
 - **Own-credential foresight.** A participant can compute its own selection for any future period of a round once the seed is known. This is also true of the current VRF.
-- **Chain ordering leak.** Revealing a higher ordered step value exposes lower-numbered steps for the same period. Both the spec (`abft-broadcast-rules.md`) and go-algorand (`agreement/player.go`) only cast cert votes while `step <= cert`, so an honest participant never casts a cert vote after entering `next_0` (within-period `next`-to-`cert` exposure is limited to identifying a cert selection while an already-sent cert vote is still in flight). Conversely, an honest node *can* cast `cert` (`k = 3`) before `soft` (`k = 2`) if it observes a `soft` quorum bundle before `FilterTimeout(p)` fires (`player.go` keeps `step = soft <= cert` without advancing `step` in `issueCertVote`), and `propose`/`soft` run on separate goroutines (`pseudonode.go`); this is benign because `issueCertVote` only triggers after a `soft` quorum bundle already exists for that period. On a pool-slot collision, revealing `next_0` on the earlier use also exposes `propose`/`soft`/`cert` for that slot even if the participant was not selected for them the first time. Pool reuse is rare per slot, but the exposure is stake-weighted: large-stake accounts reveal next-step values in most recovery periods and are the likeliest proposers, so after reuse it is mostly their proposer selection that becomes predictable (section 5). Mitigated for normal steps by the hybrid alternative or removed entirely by a full mini-tree.
 - **Fast recovery.** The same three values are reused every 300 seconds within a period, matching current behaviour.
 - **Key compromise.** A stolen master seed exposes all future selections, as a stolen VRF key does today. A ratcheting derivation could give forward secrecy at the cost of harder path generation.
 - **No dangerous state.** Unlike stateful hash-based signatures, revealing the same value twice is harmless.
@@ -303,10 +328,10 @@ Canonical consensus votes and certificates remain self-contained (full paths), w
 1. **External cryptographic review of [SECURITY.md](./SECURITY.md).** Its status by part:
    - Machine-checked in Lean 4 under [formal/](./formal/) (`mise run verify`): encodings and domain separation, completeness, malicious-key uniqueness, pool isolation.
    - Complete in prose, not mechanized: ROM pseudorandomness and single-challenge QROM pseudorandomness. These are candidates for EasyCrypt or qrhl-tool.
-   - Proof sketches: the QROM multi-challenge bound and the QROM half of seed-chain composition.
-2. **Consensus-level security.** The cryptographic results do not by themselves show that Algorand's agreement and seed-lookback guarantees survive. That needs a separate argument covering predictable recovery committees after pool reuse (weighted by stake, since large-stake accounts reveal in most recovery periods and so make up most of the predictable proposers; section 5), the chain-ordering leak, and the re-proposal rule relied on in section 4.6, under the specification's assumption of at least 80% honest online stake.
+   - Proof sketches: the QROM multi-challenge bound, the QROM extension to repeated key identities, and the QROM half of seed-chain composition.
+2. **Consensus-level security.** The cryptographic results do not by themselves show that Algorand's agreement and seed-lookback guarantees survive. That needs a separate argument covering predictable recovery committees after **same-step** pool reuse (weighted by stake, since large-stake accounts still reveal large-committee steps such as `Next_0` in most recovery periods; section 5) and the re-proposal rule relied on in section 4.6, under the specification's assumption of at least 80% honest online stake.
 3. **Message-size limits.** Section 4.7 sets the new limits from the measurements in section 6. Open: confirmation of the two msgp-derived constants against a real go-algorand integration, and a measurement of packed (`vpack`) votes, which needs the codec extension of section 6 to exist first.
-4. **Independent implementations.** [ref/](./ref/) is checked against the Lean definitions with a toy hash and publishes SHA-512/256 vectors in `ref/testdata/vectors.json`, including both sides of a tree-depth boundary and every fast-recovery opening. A second implementation checked against those vectors is still needed, as is a go-algorand integration.
+4. **Independent implementations.** [ref/](./ref/) is checked against the Lean definitions with a toy hash across 12 cases covering all 5 in-slot depths (`2, 4, 5, 6, 9`, including the `Next_3`/`Next_4` boundary) and publishes SHA-512/256 vectors in `ref/testdata/vectors.json`, including both sides of a tree-depth boundary and every in-slot depth. A second implementation checked against those vectors is still needed, as is a go-algorand integration.
 5. **Transition:** running ECVRF and the hash scheme side by side across a protocol upgrade.
 
 ## 9. References
