@@ -263,7 +263,7 @@ A same-step pool repeat lets others predict an account's selection for that step
 - **Silence** the account. Honest votes are lost, which affects **liveness**. Quorums only get harder to reach, so the safety bounds do not change.
 - **Compromise** the account and its voting key. The account's stake moves to the adversary, which affects **safety** as well.
 
-[sim/](./sim/) combines the distribution of predictable stake with the committee-failure events of *Analyzing the Real-World Security of the Algorand Blockchain* ([ePrint 2023/1344](https://eprint.iacr.org/2023/1344)). The table uses a [mainnet snapshot](./sim/mainnet-stake-2026-12-30.csv) of online stake (30 December 2026, 1,451 accounts, scaled to 81% honest) and an adversary with 19%. The middle columns are at the end of a key's life under sustained withheld blocks, or at the rotation point. B.1 and A.1 are failure probabilities; smaller is better.
+[sim/](./sim/) combines the distribution of predictable stake with the committee-failure events of *Analyzing the Real-World Security of the Algorand Blockchain* ([ePrint 2023/1344](https://eprint.iacr.org/2023/1344)). The table uses a [mainnet snapshot](./sim/mainnet-stake-2026-12-30.csv) of online stake (sourced from <https://algotables.github.io/data/stake.csv>, 30 December 2026, 1,451 accounts, scaled to 81% honest) and an adversary with 19%. The middle columns are at the end of a key's life under sustained withheld blocks, or at the rotation point. B.1 and A.1 are failure probabilities; smaller is better.
 
 | Design (3M-round keys unless noted) | Pool used | Next votes miss quorum | Liveness, if silenced (B.1) | Safety, if compromised (A.1) | Stuck round: days to 10% misses |
 |---|---|---|---|---|---|

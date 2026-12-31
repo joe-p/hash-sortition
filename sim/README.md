@@ -12,7 +12,7 @@ python3 sim/pool_bounds.py --levers --stake file.csv   # the same for another st
 
 Needs only Python 3. `results.md` is the default output (synthetic stake). `results-mainnet.md` is the output of `mise run poollevers`, and the source of the table in SPEC.md section 5.2.
 
-`mainnet-stake-2026-12-30.csv` is a snapshot of mainnet accounts with online stake (1,451 Online rows). The script uses its `stake` and `status` columns and treats every online account as honest.
+`mainnet-stake-2026-12-30.csv` is a snapshot of mainnet accounts with online stake (1,451 Online rows), sourced from <https://algotables.github.io/data/stake.csv>. The script uses its `stake` and `status` columns and treats every online account as honest.
 
 ## What it computes
 
