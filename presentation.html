@@ -34,7 +34,7 @@ code,.mono{font-family:var(--mono);font-size:.88em}
 table{border-collapse:collapse;width:100%}
 th{text-align:left;font-weight:650;border-bottom:2px solid var(--ink);padding:8px 16px 8px 0;vertical-align:bottom}
 td{border-bottom:1px solid var(--line);padding:9px 16px 9px 0;vertical-align:top}
-.dense th,.dense td{font-size:16px;line-height:1.2;padding-top:6px;padding-bottom:6px;white-space:nowrap}.sweep .grp th{border-bottom:0;text-align:right;padding-bottom:0}.sweep td:nth-child(even),.sweep tr:last-child th:nth-child(even){color:var(--mute)}.tight p{font-size:18px;line-height:1.35;margin:0}
+.dense th,.dense td{font-size:16px;line-height:1.2;padding-top:6px;padding-bottom:6px;white-space:nowrap}.sweep th,.sweep td{padding-top:5px;padding-bottom:5px}.sweep .grp th{border-bottom:0;text-align:right;padding-bottom:0}.sweep td:nth-child(even),.sweep tr:last-child th:nth-child(even){color:var(--mute)}.tight p{font-size:18px;line-height:1.35;margin:0}
 .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 th:last-child,td:last-child{padding-right:0}
 pre{font-family:var(--mono);font-size:19px;line-height:1.62;background:var(--wash);padding:22px 26px;border-radius:6px;white-space:pre}
@@ -187,7 +187,8 @@ button:focus-visible,.hit:focus-visible{outline:3px solid var(--secret);outline-
 </section>
 
 <section class="slide">
-  <h2>Liveness and safety with today’s online stake</h2>
+  <h2 style="margin-bottom:6px">Liveness and safety with today’s online stake</h2>
+  <p class="mute" style="margin-bottom:14px">Assuming an adaptive adversary already targets large, almost-always-selected accounts</p>
   <div class="body" style="gap:16px">
     <div>
       <table class="dense sweep">
