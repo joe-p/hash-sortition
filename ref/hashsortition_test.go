@@ -48,10 +48,10 @@ func TestRecommendedTreeParams(t *testing.T) {
 		d      int
 		m      uint64
 	}{
-		{1, 1, 19, 524286},
-		{0, 99999, 19, 324288},
-		{0, 2999999, 23, 2388608},
-		{0, 1<<24 - 1, 26, 33554432},
+		{1, 1, 19, 524285},
+		{0, 99999, 20, 748576},
+		{0, 2999999, 24, 7777216},
+		{0, 1<<24 - 1, 26, 16777216},
 	} {
 		tr, err := Recommended.Derive(c.fv, c.lv)
 		if err != nil || tr.D != c.d || tr.M != c.m {
@@ -390,7 +390,7 @@ func buildVectors(t *testing.T) []vector {
 		{"small(P=2,rho=6,Mmin=4)", small, 500, 505, [][2]uint64{{500, 0}, {505, 1}, {502, 2}, {502, 1 << 33}}},
 		{"small(P=2,rho=6,Mmin=4)", small, 500, 506, [][2]uint64{{500, 0}, {506, 1}, {503, 2}}},
 		{"small(P=2,rho=6,Mmin=4)", small, 1, 1, [][2]uint64{{1, 0}, {1, 9}}},
-		{"recommended", rec, 1000, 100999, [][2]uint64{{1000, 0}, {100999, 1}, {50000, 2}, {50000, ^uint64(0)}}},
+		{"recommended", rec, 1000, 100999, [][2]uint64{{1000, 0}, {100999, 2}, {50000, 3}, {50000, ^uint64(0)}}},
 	}
 	var out []vector
 	for n, kc := range keys {

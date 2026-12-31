@@ -17,3 +17,13 @@ run = [
 [tasks.sizes]
 description = "Measure worst-case serialized message sizes in a temporary go-algorand worktree"
 run = "./ref/measure-sizes.sh"
+
+[tasks.poolbounds]
+description = "Test and run the recovery-pool committee-failure bounds"
+dir = "sim"
+run = ["python3 -m unittest -q", "python3 pool_bounds.py"]
+
+[tasks.poollevers]
+description = "Compare recovery-pool design changes on the mainnet stake snapshot"
+dir = "sim"
+run = "python3 pool_bounds.py --levers --stake mainnet-stake-2026-12-30.csv"

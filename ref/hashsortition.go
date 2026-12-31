@@ -49,7 +49,7 @@ type Params struct {
 }
 
 // Recommended is the Balanced preset.
-var Recommended = Params{P: 2, Rho: 6, MMin: 1 << 18, RMax: 1 << 24}
+var Recommended = Params{P: 3, Rho: 6, MMin: 1 << 18, RMax: 1 << 24}
 
 // Scheme binds the constants to a hash function.
 type Scheme struct {

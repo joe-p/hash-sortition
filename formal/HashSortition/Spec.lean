@@ -288,7 +288,7 @@ structure Params where
 
 /-- Recommended Balanced protocol constants (`SPEC.md` §1, `SECURITY.md` §1.1). -/
 def recommendedParams : Params where
-  P     := 2
+  P     := 3
   rho   := 6
   M_min := 2 ^ 18
   R_max := 2 ^ 24
@@ -355,19 +355,19 @@ theorem deriveTreeParams_d_le_64 (cfg : Params) (r_fv r_lv : UInt64)
 /-- Concrete parameter table sanity checks matching `SPEC.md` §5. -/
 theorem recommended_R_1 :
     (deriveTreeParams recommendedParams 1 1).d = 19 ∧
-    (deriveTreeParams recommendedParams 1 1).M = 524286 := by decide
+    (deriveTreeParams recommendedParams 1 1).M = 524285 := by decide
 
 theorem recommended_R_100k :
-    (deriveTreeParams recommendedParams 0 99999).d = 19 ∧
-    (deriveTreeParams recommendedParams 0 99999).M = 324288 := by decide
+    (deriveTreeParams recommendedParams 0 99999).d = 20 ∧
+    (deriveTreeParams recommendedParams 0 99999).M = 748576 := by decide
 
 theorem recommended_R_3M :
-    (deriveTreeParams recommendedParams 0 2999999).d = 23 ∧
-    (deriveTreeParams recommendedParams 0 2999999).M = 2388608 := by decide
+    (deriveTreeParams recommendedParams 0 2999999).d = 24 ∧
+    (deriveTreeParams recommendedParams 0 2999999).M = 7777216 := by decide
 
 theorem recommended_R_max :
     (deriveTreeParams recommendedParams 0 (2^24 - 1)).d = 26 ∧
-    (deriveTreeParams recommendedParams 0 (2^24 - 1)).M = 33554432 := by decide
+    (deriveTreeParams recommendedParams 0 (2^24 - 1)).M = 16777216 := by decide
 
 /-! ### Public Key, Logical Index, and Slot Mapping `Map` (`SECURITY.md` §2.1) -/
 

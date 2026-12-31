@@ -174,7 +174,7 @@ func TestHashSortitionSizes(t *testing.T) {
 	t.Logf("VrfProofMaxSize today: %d (an 80-byte proof encodes to 82 bytes; msgp bounds a byte array at 2 bytes per element)", oldProof)
 	t.Logf("UnauthenticatedVoteMaxSize today: %d", UnauthenticatedVoteMaxSize())
 	t.Logf("TransmittedPayloadMaxSize today: %d", TransmittedPayloadMaxSize())
-	for _, depth := range []int{19, 23, 26} {
+	for _, depth := range []int{19, 24, 26} {
 		// A []byte field with allocbound n has msgp bound BytesPrefixSize + n.
 		voteCred := msgp.BytesPrefixSize + credLen(next+35, depth)
 		seedOpening := msgp.BytesPrefixSize + credLen(propose, depth)
@@ -186,7 +186,7 @@ func TestHashSortitionSizes(t *testing.T) {
 	}
 
 	t.Logf("== largest encoded single vote (all integer fields at maximum) ==")
-	for _, depth := range []int{19, 23, 26} {
+	for _, depth := range []int{19, 24, 26} {
 		for _, s := range []step{cert, down, next, next + 35} {
 			v := hsVote{
 				R:    rawVote{Sender: randAddr(), Round: basics.Round(^uint64(0) >> 1), Period: period(^uint64(0)), Step: s, Proposal: randProposalValue()},
@@ -212,7 +212,7 @@ func TestHashSortitionSizes(t *testing.T) {
 		{"down", down, proto.DownCommitteeThreshold},
 	}
 	var certSize = map[int]int{}
-	for _, depth := range []int{19, 23, 26} {
+	for _, depth := range []int{19, 24, 26} {
 		for _, b := range bundles {
 			n := int(b.threshold)
 			plain := len(protocol.EncodeReflect(ptr(hsWorstBundle(b.s, depth, n, 0))))
@@ -257,7 +257,7 @@ func TestHashSortitionSizes(t *testing.T) {
 	var blk bookkeeping.Block
 	blkBytes := len(protocol.Encode(&blk)) + proto.MaxTxnBytesPerBlock
 	t.Logf("block upper estimate: %s (MaxTxnBytesPerBlock %d + empty block %d)", mib(blkBytes), proto.MaxTxnBytesPerBlock, len(protocol.Encode(&blk)))
-	for _, depth := range []int{19, 23, 26} {
+	for _, depth := range []int{19, 24, 26} {
 		total := blkBytes + certSize[depth]
 		over := ""
 		if total > limit {
@@ -267,7 +267,7 @@ func TestHashSortitionSizes(t *testing.T) {
 	}
 
 	t.Logf("== largest committee that fits under the limit, all weight 1, no equivocation ==")
-	for _, depth := range []int{19, 23, 26} {
+	for _, depth := range []int{19, 24, 26} {
 		for _, s := range []step{cert, down, next, next + 35} {
 			one := len(protocol.EncodeReflect(ptr(hsWorstBundle(s, depth, 1001, 0)))) - len(protocol.EncodeReflect(ptr(hsWorstBundle(s, depth, 1, 0))))
 			per := one / 1000

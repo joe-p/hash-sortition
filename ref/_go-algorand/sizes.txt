@@ -5,17 +5,17 @@ VrfProofMaxSize today: 165 (an 80-byte proof encodes to 82 bytes; msgp bounds a 
 UnauthenticatedVoteMaxSize today: 1228
 TransmittedPayloadMaxSize today: 5250618
 depth 19: UnauthenticatedVoteMaxSize -> 1996; TransmittedPayloadMaxSize -> 5251930 (+1312)
-depth 23: UnauthenticatedVoteMaxSize -> 2124; TransmittedPayloadMaxSize -> 5252186 (+1568)
+depth 24: UnauthenticatedVoteMaxSize -> 2156; TransmittedPayloadMaxSize -> 5252250 (+1632)
 depth 26: UnauthenticatedVoteMaxSize -> 2220; TransmittedPayloadMaxSize -> 5252378 (+1760)
 == largest encoded single vote (all integer fields at maximum) ==
 depth 19 step 2   : credential  704 B, vote 1215 B
 depth 19 step 255 : credential  800 B, vote 1312 B
 depth 19 step 3   : credential  832 B, vote 1343 B
 depth 19 step 38  : credential  928 B, vote 1439 B
-depth 23 step 2   : credential  832 B, vote 1343 B
-depth 23 step 255 : credential  928 B, vote 1440 B
-depth 23 step 3   : credential  960 B, vote 1471 B
-depth 23 step 38  : credential 1056 B, vote 1567 B
+depth 24 step 2   : credential  864 B, vote 1375 B
+depth 24 step 255 : credential  960 B, vote 1472 B
+depth 24 step 3   : credential  992 B, vote 1503 B
+depth 24 step 38  : credential 1088 B, vote 1599 B
 depth 26 step 2   : credential  928 B, vote 1439 B
 depth 26 step 255 : credential 1024 B, vote 1536 B
 depth 26 step 3   : credential 1056 B, vote 1567 B
@@ -28,13 +28,13 @@ depth 19 next4..35 threshold 3838: no equivocation   4855250 B = 4.63 MiB | all 
 depth 19 late      threshold  320: no equivocation    353781 B = 0.34 MiB | all equivocating    532340 B = 0.51 MiB
 depth 19 redo      threshold 1768: no equivocation   2010397 B = 1.92 MiB | all equivocating   2996940 B = 2.86 MiB
 depth 19 down      threshold 4560: no equivocation   5184901 B = 4.94 MiB | all equivocating   7729380 B = 7.37 MiB  OVER
-depth 23 soft      threshold 2267: no equivocation   2650303 B = 2.53 MiB | all equivocating   3915288 B = 3.73 MiB
-depth 23 cert      threshold 1112: no equivocation   1300108 B = 1.24 MiB | all equivocating   1920603 B = 1.83 MiB
-depth 23 next0..3  threshold 3838: no equivocation   4978066 B = 4.75 MiB | all equivocating   7119669 B = 6.79 MiB  OVER
-depth 23 next4..35 threshold 3838: no equivocation   5346514 B = 5.10 MiB | all equivocating   7488117 B = 7.14 MiB  OVER
-depth 23 late      threshold  320: no equivocation    394741 B = 0.38 MiB | all equivocating    573300 B = 0.55 MiB
-depth 23 redo      threshold 1768: no equivocation   2236701 B = 2.13 MiB | all equivocating   3223244 B = 3.07 MiB
-depth 23 down      threshold 4560: no equivocation   5768581 B = 5.50 MiB | all equivocating   8313060 B = 7.93 MiB  OVER
+depth 24 soft      threshold 2267: no equivocation   2722847 B = 2.60 MiB | all equivocating   3987832 B = 3.80 MiB
+depth 24 cert      threshold 1112: no equivocation   1335692 B = 1.27 MiB | all equivocating   1956187 B = 1.87 MiB
+depth 24 next0..3  threshold 3838: no equivocation   5100882 B = 4.86 MiB | all equivocating   7242485 B = 6.91 MiB  OVER
+depth 24 next4..35 threshold 3838: no equivocation   5469330 B = 5.22 MiB | all equivocating   7610933 B = 7.26 MiB  OVER
+depth 24 late      threshold  320: no equivocation    404981 B = 0.39 MiB | all equivocating    583540 B = 0.56 MiB
+depth 24 redo      threshold 1768: no equivocation   2293277 B = 2.19 MiB | all equivocating   3279820 B = 3.13 MiB
+depth 24 down      threshold 4560: no equivocation   5914501 B = 5.64 MiB | all equivocating   8458980 B = 8.07 MiB  OVER
 depth 26 soft      threshold 2267: no equivocation   2867935 B = 2.74 MiB | all equivocating   4132920 B = 3.94 MiB
 depth 26 cert      threshold 1112: no equivocation   1406860 B = 1.34 MiB | all equivocating   2027355 B = 1.93 MiB
 depth 26 next0..3  threshold 3838: no equivocation   5346514 B = 5.10 MiB | all equivocating   7488117 B = 7.14 MiB  OVER
@@ -52,21 +52,21 @@ down threshold 4560:   1897141 B = 1.81 MiB
 == block + certificate response (rpcs.EncodedBlockCert) ==
 block upper estimate:   5242881 B = 5.00 MiB (MaxTxnBytesPerBlock 5242880 + empty block 1)
 depth 19: cert   1157772 B = 1.10 MiB, block+cert   6400653 B = 6.10 MiB  OVER by 109197 B
-depth 23: cert   1300108 B = 1.24 MiB, block+cert   6542989 B = 6.24 MiB  OVER by 251533 B
+depth 24: cert   1335692 B = 1.27 MiB, block+cert   6578573 B = 6.27 MiB  OVER by 287117 B
 depth 26: cert   1406860 B = 1.34 MiB, block+cert   6649741 B = 6.34 MiB  OVER by 358285 B
 == largest committee that fits under the limit, all weight 1, no equivocation ==
 depth 19 step 2   : 1041 B per vote -> 6043 votes in 6 MiB
 depth 19 step 255 : 1137 B per vote -> 5533 votes in 6 MiB
 depth 19 step 3   : 1169 B per vote -> 5381 votes in 6 MiB
 depth 19 step 38  : 1265 B per vote -> 4973 votes in 6 MiB
-depth 23 step 2   : 1169 B per vote -> 5381 votes in 6 MiB
-depth 23 step 255 : 1265 B per vote -> 4973 votes in 6 MiB
-depth 23 step 3   : 1297 B per vote -> 4850 votes in 6 MiB
-depth 23 step 38  : 1393 B per vote -> 4516 votes in 6 MiB
+depth 24 step 2   : 1201 B per vote -> 5238 votes in 6 MiB
+depth 24 step 255 : 1297 B per vote -> 4850 votes in 6 MiB
+depth 24 step 3   : 1329 B per vote -> 4733 votes in 6 MiB
+depth 24 step 38  : 1425 B per vote -> 4415 votes in 6 MiB
 depth 26 step 2   : 1265 B per vote -> 4973 votes in 6 MiB
 depth 26 step 255 : 1361 B per vote -> 4622 votes in 6 MiB
 depth 26 step 3   : 1393 B per vote -> 4516 votes in 6 MiB
 depth 26 step 38  : 1489 B per vote -> 4225 votes in 6 MiB
---- PASS: TestHashSortitionSizes (0.65s)
+--- PASS: TestHashSortitionSizes (0.70s)
 PASS
-ok  	github.com/algorand/go-algorand/agreement	0.702s
+ok  	github.com/algorand/go-algorand/agreement	2.549s

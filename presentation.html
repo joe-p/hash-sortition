@@ -34,6 +34,7 @@ code,.mono{font-family:var(--mono);font-size:.88em}
 table{border-collapse:collapse;width:100%}
 th{text-align:left;font-weight:650;border-bottom:2px solid var(--ink);padding:8px 16px 8px 0;vertical-align:bottom}
 td{border-bottom:1px solid var(--line);padding:9px 16px 9px 0;vertical-align:top}
+.dense th,.dense td{font-size:16px;line-height:1.2;padding-top:6px;padding-bottom:6px;white-space:nowrap}.pickrow td{background:var(--secret-wash);font-weight:650}.tight p{font-size:18px;line-height:1.35;margin:0}
 .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 th:last-child,td:last-child{padding-right:0}
 pre{font-family:var(--mono);font-size:19px;line-height:1.62;background:var(--wash);padding:22px 26px;border-radius:6px;white-space:pre}
@@ -49,7 +50,7 @@ button:focus-visible,.hit:focus-visible{outline:3px solid var(--secret);outline-
 .hit{cursor:pointer}
 .big{font-size:44px;font-weight:700;letter-spacing:-.02em;line-height:1.1;font-variant-numeric:tabular-nums}
 .strip{display:flex;gap:3px;height:36px}
-.strip span{width:41px;border-radius:3px;flex:none}
+.strip span{width:39px;border-radius:3px;flex:none}
 .fill-s{background:var(--secret)}.fill-b{background:var(--sib)}.fill-l{background:#8fd0cc}.fill-g{background:#8d93a3}
 #nav{position:absolute;right:20px;bottom:14px;display:flex;gap:8px;align-items:center;z-index:5}
 #nav button{font-size:15px;padding:3px 10px}
@@ -116,7 +117,7 @@ button:focus-visible,.hit:focus-visible{outline:3px solid var(--secret);outline-
         <p class="mute small" id="toymsg" style="margin-top:22px"></p>
       </div>
     </div>
-    <p class="small mute">Toy tree with 8 slots; click a slot to change it. The recommended tree has 2<sup>23</sup> slots, about 8.4 million, all derived from one master seed.</p>
+    <p class="small mute">Toy tree with 8 slots; click a slot to change it. The recommended tree has 2<sup>24</sup> slots, about 16.8 million, all derived from one master seed.</p>
   </div>
 </section>
 
@@ -128,7 +129,7 @@ button:focus-visible,.hit:focus-visible{outline:3px solid var(--secret);outline-
       <div><h3>Steps need separate secrets</h3><p>If one secret covered a whole period, revealing it to propose would also tell everyone whether you are on the soft and cert committees.</p></div>
       <div><h3>Periods have no upper limit</h3><p>When a period fails, the round retries in a new one. We cannot generate a secret for every possible period in advance.</p></div>
     </div>
-    <p>So we call each (round, period) pair a <b>slot</b>. The next slide covers steps inside a slot, and the one after covers unlimited periods.</p>
+    <p>So each (round, period) pair is assigned a <b>slot</b> in the tree. The next slide covers the steps inside a slot, and the one after covers unlimited periods.</p>
   </div>
 </section>
 
@@ -148,12 +149,12 @@ button:focus-visible,.hit:focus-visible{outline:3px solid var(--secret);outline-
 </section>
 
 <section class="slide">
-  <h2>Periods 0 and 1 own their slots; later ones share a pool</h2>
+  <h2>Periods 0 to 2 own their slots; later ones share a pool</h2>
   <div class="body">
-    <svg viewBox="0 0 1152 285" role="img" aria-label="Six million main slots cover periods 0 and 1 of three million rounds; 2.39 million pool slots cover periods 2 and up"><g id="region"></g></svg>
+    <svg viewBox="0 0 1152 285" role="img" aria-label="Nine million main slots cover periods 0 to 2 of three million rounds; 7.78 million pool slots cover periods 3 and up"><g id="region"></g></svg>
     <div class="cols c2">
-      <div><h3 class="kS">Main region: periods 0 and 1</h3><p>Two slots per round, each used at most once.</p><p class="mono" style="font-size:18px">slot = (r − VoteFirst) × 2 + p</p></div>
-      <div><h3 class="kP">Pool: period 2 and later</h3><p>A public hash picks the slot, so the account has no choice in it.</p><p class="mono" style="font-size:18px">slot = 2R + H(root, r, p) mod M</p></div>
+      <div><h3 class="kS">Main region: periods 0 to 2</h3><p>Three slots per round, each used at most once.</p><p class="mono" style="font-size:18px">slot = (r − VoteFirst) × 3 + p</p></div>
+      <div><h3 class="kP">Pool: period 3 and later</h3><p>A public hash picks the slot, so the account has no choice in it.</p><p class="mono" style="font-size:18px">slot = 3R + H(root, r, p) mod M</p></div>
     </div>
     <p class="small mute">R is the key’s lifetime in rounds and M is the pool size. Both follow from VoteFirst and VoteLast, so key registration needs no new fields.</p>
   </div>
@@ -174,24 +175,52 @@ button:focus-visible,.hit:focus-visible{outline:3px solid var(--secret);outline-
         <table>
           <thead><tr><th>Key lifetime</th><th class="num">Pool slots</th><th class="num">10% used</th><th class="num">50% used</th></tr></thead>
           <tbody>
-            <tr><td>100k rounds<br><span class="mute small">about 3.3 days</span></td><td class="num">324k</td><td class="num">7 days</td><td class="num">44 days</td></tr>
-            <tr><td><b>3M rounds</b><br><span class="mute small">about 100 days, recommended</span></td><td class="num"><b>2.39M</b></td><td class="num"><b>50 days</b></td><td class="num"><b>326 days</b></td></tr>
-            <tr><td>16.8M rounds<br><span class="mute small">about 560 days, maximum</span></td><td class="num">33.6M</td><td class="num">696 days</td><td class="num">4,576 days</td></tr>
+            <tr><td>100k rounds<br><span class="mute small">about 3.3 days</span></td><td class="num">749k</td><td class="num">16 days</td><td class="num">102 days</td></tr>
+            <tr><td><b>3M rounds</b><br><span class="mute small">about 100 days, recommended</span></td><td class="num"><b>7.78M</b></td><td class="num"><b>161 days</b></td><td class="num"><b>1,061 days</b></td></tr>
+            <tr><td>16.8M rounds<br><span class="mute small">about 560 days, maximum</span></td><td class="num">16.8M</td><td class="num">348 days</td><td class="num">2,288 days</td></tr>
           </tbody>
         </table>
-        <p class="small mute" style="margin-top:16px">Cumulative time in worst-case recovery, using one pool slot every 17 seconds. These are estimates, not security bounds. A partition with no quorum uses no slots.</p>
+        <p class="small mute" style="margin-top:16px">Time in a stuck round until that share of slots is used, at one slot every 17 seconds. The share used is also the chance that the next pick is a repeat. The first repeats come much sooner. A partition with no quorum uses no slots.</p>
       </div>
     </div>
   </div>
 </section>
 
 <section class="slide">
-  <h2>Verifying a normal vote takes 27 hashes</h2>
+  <h2>Predictable stake mostly threatens liveness</h2>
+  <div class="body" style="gap:16px">
+    <div>
+      <table class="dense">
+        <thead><tr><th>Design</th><th class="num">Next votes<br>miss quorum</th><th class="num">Liveness failure,<br>if silenced</th><th class="num">Safety failure,<br>if compromised</th><th class="num">Stuck round: days<br>to 10% misses</th><th>Cost</th></tr></thead>
+        <tbody>
+          <tr><td>Nothing predictable</td><td class="num">0.04%</td><td class="num">2⁻¹⁴³</td><td class="num">2⁻¹³⁸</td><td class="num">–</td><td>Ideal case</td></tr>
+          <tr><td>P = 2, depth 23 (earlier draft)</td><td class="num">45%</td><td class="num">2⁻³²</td><td class="num">2⁻³³</td><td class="num">10</td><td>Baseline</td></tr>
+          <tr><td>Rotate keys at 1% pool use</td><td class="num">2.9%</td><td class="num">2⁻¹³²</td><td class="num">2⁻⁵⁸</td><td class="num">10</td><td>New key every 27 days</td></tr>
+          <tr><td>1.5M-round keys</td><td class="num">4.1%</td><td class="num">2⁻¹²⁸</td><td class="num">2⁻⁵⁵</td><td class="num">23</td><td>Register twice as often</td></tr>
+          <tr><td>P = 2, depth 24</td><td class="num">4.1%</td><td class="num">2⁻¹²⁸</td><td class="num">2⁻⁵⁵</td><td class="num">45</td><td>+32 bytes, 2× keygen</td></tr>
+          <tr class="pickrow"><td>P = 3, depth 24 (chosen)</td><td class="num">0.6%</td><td class="num">2⁻¹⁴⁰</td><td class="num">2⁻⁷¹</td><td class="num">32</td><td>+32 bytes, 2× keygen</td></tr>
+          <tr><td>P = 3, depth 25</td><td class="num">0.2%</td><td class="num">2⁻¹⁴²</td><td class="num">2⁻⁸³</td><td class="num">103</td><td>+64 bytes, 4× keygen</td></tr>
+          <tr><td>Two pool slots per vote</td><td class="num">3.4%</td><td class="num">2⁻¹³⁰</td><td class="num">2⁻⁵⁶</td><td class="num">37</td><td>Bundles up to 12 MiB</td></tr>
+          <tr><td>2× committees</td><td class="num">46%</td><td class="num">2⁻³⁴</td><td class="num">2⁻³⁷</td><td class="num">11</td><td>Bundles up to 16 MiB</td></tr>
+          <tr><td>2× committees, 0.72 thresholds</td><td class="num">4.8%</td><td class="num">2⁻¹⁰⁶</td><td class="num">2⁻²³</td><td class="num">32</td><td>16 MiB bundles, less safe</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="cols c2 tight">
+      <p><b>Liveness: silence the predictable accounts.</b> Honest votes go missing, so recovery is delayed and retried. No forks. With P = 3, the attacker must lead three periods in a row to reach the pool, so little is exposed.</p>
+      <p><b>Safety: take over the predictable accounts.</b> They can then vote for both sides. This needs a break-in between seed and vote, and no option fully removes it.</p>
+    </div>
+    <p class="mute" style="font-size:15px">Mainnet stake; a 19% attacker withholds its blocks for the key’s whole life. Smaller is better. Other rows modify P = 2, depth 23. Estimates, not a proof.</p>
+  </div>
+</section>
+
+<section class="slide">
+  <h2>Verifying a normal vote takes 28 hashes</h2>
   <div class="body">
 <pre>i    = slotIndex(r, p, root)               <i>// 0 hashes; 1 for a pool slot</i>
 node = H("HSsl", I, VoteFirst, i, s, <span class="kS">val</span>)  <i>// 1 hash: secret to step leaf</i>
 node = climb(node, <span class="kB">in_sib</span>)                 <i>// 2 hashes: step leaf to slot leaf</i>
-node = climb(node, <span class="kB">path</span>)                   <i>// 23 hashes: slot leaf to root</i>
+node = climb(node, <span class="kB">path</span>)                   <i>// 24 hashes: slot leaf to root</i>
 require(node == root)                      <i>// root from key registration</i>
 
 out    = H("HSso", <span class="kS">val</span>, I, Q, r, p, s)     <i>// 1 hash: the sortition output</i>
@@ -216,12 +245,12 @@ weight = sortition(out, stake)             <i>// same stake-weighted rule as tod
 </section>
 
 <section class="slide">
-  <h2>The main cost is size: credentials grow from 80 to 832 bytes</h2>
+  <h2>The main cost is size: credentials grow from 80 to 864 bytes</h2>
   <div class="body" style="gap:22px">
     <div>
       <p class="small" style="margin-bottom:6px"><b>ECVRF proof</b>, 80 bytes</p>
-      <div class="strip"><span class="fill-g" style="width:106px"></span></div>
-      <p class="small" style="margin:16px 0 6px"><b>Hash credential</b>, 832 bytes: <span class="kS">1 secret</span>, <span class="kB">2 siblings inside the slot</span>, 23 siblings up to the root</p>
+      <div class="strip"><span class="fill-g" style="width:103px"></span></div>
+      <p class="small" style="margin:16px 0 6px"><b>Hash credential</b>, 864 bytes: <span class="kS">1 secret</span>, <span class="kB">2 siblings inside the slot</span>, 24 siblings up to the root</p>
       <div class="strip" id="cred"></div>
     </div>
     <table>
@@ -229,9 +258,9 @@ weight = sortition(out, stake)             <i>// same stake-weighted rule as tod
       <tbody>
         <tr><td>Quantum-resistant</td><td>No</td><td>Yes, for sortition only. Vote signatures are still Ed25519</td></tr>
         <tr><td>Registered key</td><td>32 bytes</td><td>32 bytes</td></tr>
-        <tr><td>Key generation</td><td>One key pair</td><td>18 s on 8 arm64 cores, 5.5 min on one Xeon core</td></tr>
-        <tr><td>Participant storage</td><td>Secret key</td><td>32-byte seed, plus an optional 512 KiB cache</td></tr>
-        <tr><td>Typical certificate</td><td>About 190 KB</td><td>About 570 KB, for roughly 500 voters</td></tr>
+        <tr><td>Key generation</td><td>One key pair</td><td>36 s on 8 arm64 cores, about 11 min on one Xeon core</td></tr>
+        <tr><td>Participant storage</td><td>Secret key</td><td>32-byte seed, plus an optional 1 MiB cache</td></tr>
+        <tr><td>Typical certificate</td><td>About 190 KB</td><td>About 580 KB, for roughly 500 voters</td></tr>
       </tbody>
     </table>
   </div>
@@ -276,7 +305,7 @@ weight = sortition(out, stake)             <i>// same stake-weighted rule as tod
         <tr><td><b>Machine-checked</b><br><span class="mute small">Lean 4</span></td><td>Honest credentials always verify. Each key has only one valid output per vote unless SHA-512/256 collides, even for a malicious key. Pool reuse never exposes a period-0 seed secret.</td></tr>
         <tr><td><b>Proved on paper</b><br><span class="mute small">not mechanized or reviewed</span></td><td>Unrevealed outputs look random, with hashes modeled as random oracles. The quantum version covers one challenged output at a time.</td></tr>
         <tr><td><b>Proof sketch</b></td><td>The quantum version for many outputs at once, for repeated key registrations, and for the chain of seeds.</td></tr>
-        <tr><td><b>Not established</b></td><td>That Algorand’s safety and liveness arguments carry over, especially when some recovery committees are predictable after pool reuse.</td></tr>
+        <tr><td><b>Not established</b></td><td>That Algorand’s safety and liveness arguments carry over, especially when some recovery committees are predictable after pool reuse. We have estimates only.</td></tr>
       </tbody>
     </table>
     <p>The Go reference implementation matches the Lean definitions on shared test vectors.</p>
@@ -287,8 +316,8 @@ weight = sortition(out, stake)             <i>// same stake-weighted rule as tod
   <h2>What is still open</h2>
   <div class="body">
     <div class="cols c2" style="row-gap:36px">
-      <div><h3>How much predictability is safe?</h3><p>We need to know how much online stake could be predictable in a long recovery, and whether agreement tolerates it.</p></div>
-      <div><h3>Can we shrink votes on the wire?</h3><p>Neighboring slots share most of their path. Extending <code>vpack</code> could cut a typical next-round credential to about 192 bytes, at the cost of relay memory. It is not built yet.</p></div>
+      <div><h3>How much predictability is safe?</h3><p>We have estimates from mainnet stake. We still need a proof that agreement tolerates it, including an attacker that waits for unusually bad periods.</p></div>
+      <div><h3>Can we shrink votes on the wire?</h3><p>Neighboring slots share most of their path. Extending <code>vpack</code> could cut a typical next-round credential to about 208 bytes, at the cost of relay memory. It is not built yet.</p></div>
       <div><h3>How do we switch over?</h3><p>VRF keys and hash keys have to work side by side across a protocol upgrade.</p></div>
       <div><h3>Who checks the work?</h3><p>The design needs an external cryptographic review, a second implementation and a real go-algorand integration.</p></div>
     </div>
@@ -366,23 +395,22 @@ function slot(k){
     if(leaf)h+=txt(x,y+6,L[n],{f:o||s?'#fff':C.ink});
     if(group)h+=`<polygon points="${x},${y+20} ${x-44},${y+72} ${x+44},${y+72}" fill="${o?C.s:C.g}" stroke="${o?C.s:C.line}" stroke-width="1.5"/>`+txt(x,y+94,L[n],{z:16,b:o})+txt(x,y+63,n==='4,14'?'4':'32',{z:15,f:o?'#fff':C.mute})}
   $('slot').innerHTML=h;
-  $('stepsize').textContent=((1+dep+23)*32).toLocaleString('en-US')+' bytes';
-  $('stepmsg').innerHTML=`for a ${name} credential: <span class="kS">1 secret</span>, <span class="kB">${dep} siblings</span> in the slot${dep>5?` (${dep-4} of them inside the triangle)`:''} and 23 up to the root.`;
+  $('stepsize').textContent=((1+dep+24)*32).toLocaleString('en-US')+' bytes';
+  $('stepmsg').innerHTML=`for a ${name} credential: <span class="kS">1 secret</span>, <span class="kB">${dep} siblings</span> in the slot${dep>5?` (${dep-4} of them inside the triangle)`:''} and 24 up to the root.`;
   [...$('steps').children].forEach((b,i)=>b.setAttribute('aria-pressed',i===k));
 }
 S.forEach((s,i)=>{const b=document.createElement('button');b.textContent=s[0];b.onclick=()=>slot(i);$('steps').append(b)});
 slot(2);
 
-(()=>{const W=1152,m=W*6e6/2**23;let h='';
+(()=>{const W=1152,m=W*9e6/2**24;let h='';
   const bx=(x,t,p)=>rect(x,28,64,38,p?C.pw:C.sw,p?C.p:C.s)+txt(x+32,53,t,{z:16});
-  [['First round',0,'p0','p1',46],['Second round',190,'p0','p1',128]].forEach(([t,x,a,b,d])=>{h+=txt(x,16,t,{a:'start',c:'m',z:16})+bx(x,a)+bx(x+70,b)});
-  h+=txt(360,53,'… and so on for 3 million rounds',{a:'start',c:'m',z:17});
-  h+=txt(860,16,'Any round that runs long',{a:'start',c:'m',z:16});['p2','p3','p4','…'].forEach((t,i)=>h+=bx(860+i*70,t,1));
-  h+=arrow(32,66,14,158,C.s)+arrow(102,66,32,158,C.s)+arrow(222,66,50,158,C.s)+arrow(292,66,68,158,C.s);
+  [['First round',0],['Second round',240]].forEach(([t,x])=>{h+=txt(x,16,t,{a:'start',c:'m',z:16});['p0','p1','p2'].forEach((p,i)=>h+=bx(x+i*70,p)+arrow(x+i*70+32,66,14+(x/240*3+i)*18,158,C.s))});
+  h+=txt(480,53,'… and so on for 3 million rounds',{a:'start',c:'m',z:17});
+  h+=txt(860,16,'Any round that runs long',{a:'start',c:'m',z:16});['p3','p4','p5','…'].forEach((t,i)=>h+=bx(860+i*70,t,1));
   h+=arrow(892,66,1060,158,C.p)+arrow(962,66,866,158,C.p)+arrow(1032,66,1112,158,C.p)+arrow(1102,66,960,158,C.p);
   h+=`<rect x="0" y="162" width="${m}" height="64" fill="${C.sw}" stroke="${C.s}" stroke-width="2"/><rect x="${m}" y="162" width="${W-m}" height="64" fill="${C.pw}" stroke="${C.p}" stroke-width="2"/>`;
-  h+=txt(m/2,201,'6,000,000 main slots',{b:1,z:21})+txt(m+(W-m)/2,201,'2,388,608 pool slots',{b:1,z:21});
-  h+=txt(0,256,'2²³ = 8,388,608 slots in total, drawn to scale',{a:'start',c:'m'});
+  h+=txt(m/2,201,'9,000,000 main slots',{b:1,z:21})+txt(m+(W-m)/2,201,'7,777,216 pool slots',{b:1,z:21});
+  h+=txt(0,256,'2²⁴ = 16,777,216 slots in total, drawn to scale',{a:'start',c:'m'});
   $('region').innerHTML=h})();
 
 (()=>{let h=box(0,84,270,82,'Propose secret','for round r, period 0',{fill:C.s,stroke:C.s,f:'#fff'});
@@ -390,7 +418,7 @@ slot(2);
     h+=arrow(270,125,386,y+41)+rect(390,y+8,250,66,i===2?C.sw:C.w,i===2?C.s:C.line)+txt(515,y+47,a,{c:'mono'})+arrow(640,y+41,712,y+41)+txt(728,y+47,b,{a:'start',b:1,z:20})});
   $('seed').innerHTML=h})();
 
-$('cred').innerHTML='<span class="fill-s"></span>'+'<span class="fill-b"></span>'.repeat(2)+'<span class="fill-l"></span>'.repeat(23);
+$('cred').innerHTML='<span class="fill-s"></span>'+'<span class="fill-b"></span>'.repeat(2)+'<span class="fill-l"></span>'.repeat(24);
 
 const slides=[...document.querySelectorAll('.slide')];let cur=0;
 function show(n,push=true){cur=Math.max(0,Math.min(slides.length-1,n));slides.forEach((s,i)=>s.classList.toggle('on',i===cur));
