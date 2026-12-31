@@ -33,3 +33,14 @@ The attacker picks K accounts per period, by size or by revealed votes (19% atta
 | 3 | 9.0% | -66.1 | -66.2 | 100.00% | 99.98% |
 | 5 | 14.1% | -39.6 | -39.6 | 100.00% | 100.00% |
 | 10 | 24.0% | -9.9 | -9.8 | 100.00% | 100.00% |
+
+The attacker picks K accounts per period, by size or by revealed votes (20% attacker stake):
+
+| K | Stake of the K largest | A.1, VRF | A.1 | Next misses, VRF | Next misses |
+|---|---|---|---|---|---|
+| 0 | 0.0% | -128.2 | -128.3 | 0.49% | 0.49% |
+| 1 | 3.2% | -99.5 | -99.5 | 49.77% | 49.76% |
+| 2 | 6.1% | -78.2 | -78.2 | 99.06% | 98.87% |
+| 3 | 8.9% | -60.8 | -60.9 | 100.00% | 100.00% |
+| 5 | 13.9% | -36.1 | -36.1 | 100.00% | 100.00% |
+| 10 | 23.7% | -8.6 | -8.6 | 100.00% | 100.00% |

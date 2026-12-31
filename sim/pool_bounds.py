@@ -359,17 +359,23 @@ def targeted(raw, pool):
     for i, a in enumerate(SWEEP):
         y, x = rows[2 * i:2 * i + 2]
         print(f"| {a:.0%} | {y['miss']:.2g} | {x['miss']:.2g} | {min(0, y['B1']):.0f} | {min(0, x['B1']):.0f} | {y['A1']:.0f} | {x['A1']:.0f} |")
-    print("\nThe attacker picks K accounts per period, by size or by revealed votes (19% attacker stake):\n")
+    for a in (.19, .20):
+        budget_table(stakes[a], a, used[a], pool)
+
+
+def budget_table(stakes, a, u, pool):
+    print(f"\nThe attacker picks K accounts per period, by size or by revealed votes ({a:.0%} attacker stake):\n")
     print("| K | Stake of the K largest | A.1, VRF | A.1 | Next misses, VRF | Next misses |\n|---|---|---|---|---|---|")
-    ks, a, parts = (0, 1, 2, 3, 5, 10), .19, 8
-    jobs = [(stakes[a], a, u, k, 2500, f"{k}/{u}/{i}") for k in ks for u in (0, used[a]) for i in range(parts)]
+    ks, parts = (0, 1, 2, 3, 5, 10), 8
+    jobs = [(stakes, a, x, k, 2500, f"{k}/{x}/{i}") for k in ks for x in (0, u) for i in range(parts)]
     got = list(pool.map(budget, jobs))
     for n, k in enumerate(ks):
         cell = []
         for m in range(2):
             part = got[(2 * n + m) * parts:(2 * n + m + 1) * parts]
             cell.append([sum(x[i] for x in part) / parts for i in range(2)])
-        print(f"| {k} | {sum(stakes[a][:k]):.1%} | {log(cell[0][0]) / log(2):.1f} | {log(cell[1][0]) / log(2):.1f} | {cell[0][1]:.2%} | {cell[1][1]:.2%} |")
+        print(f"| {k} | {sum(stakes[:k]):.1%} | {log(cell[0][0]) / log(2):.1f} | {log(cell[1][0]) / log(2):.1f} | {cell[0][1]:.2%} | {cell[1][1]:.2%} |")
+
 
 
 SWEEP = (.05, .10, .15, .17, .19, .20, .21, .22, .23, .25)

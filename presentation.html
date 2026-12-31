@@ -35,7 +35,7 @@ code,.mono{font-family:var(--mono);font-size:.88em}
 table{border-collapse:collapse;width:100%}
 th{text-align:left;font-weight:650;border-bottom:2px solid var(--ink);padding:8px 16px 8px 0;vertical-align:bottom}
 td{border-bottom:1px solid var(--line);padding:9px 16px 9px 0;vertical-align:top}
-.dense th,.dense td{font-size:16px;line-height:1.2;padding-top:6px;padding-bottom:6px;white-space:nowrap}.sweep{table-layout:fixed}.dense.sweep th,.dense.sweep td{padding:5px 8px;text-align:center}.dense.sweep .grp th{border-bottom:0;padding-bottom:0}.sweep td:nth-child(even),.sweep tr:last-child th:nth-child(even){color:var(--mute)}.tight p{font-size:18px;line-height:1.35;margin:0}
+.dense th,.dense td{font-size:16px;line-height:1.2;padding-top:6px;padding-bottom:6px;white-space:nowrap}.sweep{table-layout:fixed}.dense.sweep th,.dense.sweep td{padding:5px 8px;text-align:center}.dense.sweep .grp th{border-bottom:0;padding-bottom:0}.sweep td:nth-child(even),.sweep tr:last-child th:nth-child(even){color:var(--mute)}
 .cmp th,.cmp td{font-size:18px;line-height:1.35}.cmp th:first-child,.cmp td:first-child{padding-left:10px}.cmp td:last-child{padding-right:10px}
 .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 th:last-child,td:last-child{padding-right:0}
@@ -213,32 +213,40 @@ button:focus-visible{outline:3px solid var(--secret);outline-offset:2px}
 
 <section class="slide">
   <h2 style="margin-bottom:6px">Liveness and safety with today’s online stake</h2>
-  <p class="mute" style="margin-bottom:14px">Assuming an adaptive adversary already targets large, almost-always-selected accounts</p>
-  <div class="body" style="gap:16px">
+  <p class="mute" style="margin-bottom:12px">An adaptive attacker can already target large accounts, and slot reuse adds very little</p>
+  <div class="body" style="gap:14px">
     <div>
+      <h3 style="font-size:19px;margin-bottom:4px">Attacker only attacks accounts that slot reuse newly exposes</h3>
       <table class="dense sweep">
         <thead>
-          <tr class="grp"><th></th><th colspan="2">One next vote misses quorum,<br>if silenced</th><th colspan="2">Liveness failure,<br>if silenced</th><th colspan="2">Safety failure,<br>if compromised</th></tr>
-          <tr><th class="num">Attacker stake</th><th class="num">Today</th><th class="num">P = 3</th><th class="num">Today</th><th class="num">P = 3</th><th class="num">Today</th><th class="num">P = 3</th></tr>
+          <tr class="grp"><th></th><th colspan="2">One next vote misses quorum</th><th colspan="2">Liveness failure</th><th colspan="2">Safety failure</th></tr>
+          <tr><th>Attacker stake</th><th>Today</th><th>P = 3</th><th>Today</th><th>P = 3</th><th>Today</th><th>P = 3</th></tr>
         </thead>
         <tbody>
-          <tr><td class="num">10%</td><td class="num">&lt;0.001%</td><td class="num">&lt;0.001%</td><td class="num">2⁻¹⁹⁹</td><td class="num">2⁻¹⁹⁹</td><td class="num">2⁻²⁵⁹</td><td class="num">2⁻²⁵⁹</td></tr>
-          <tr><td class="num">15%</td><td class="num">&lt;0.001%</td><td class="num">&lt;0.001%</td><td class="num">2⁻¹⁶⁴</td><td class="num">2⁻¹⁶⁴</td><td class="num">2⁻¹⁸⁴</td><td class="num">2⁻¹⁸⁴</td></tr>
-          <tr><td class="num">17%</td><td class="num">&lt;0.001%</td><td class="num">&lt;0.001%</td><td class="num">2⁻¹⁵³</td><td class="num">2⁻¹⁵³</td><td class="num">2⁻¹⁶⁰</td><td class="num">2⁻¹⁶⁰</td></tr>
-          <tr><td class="num">19%</td><td class="num">0.04%</td><td class="num">0.04%</td><td class="num">2⁻¹⁴³</td><td class="num">2⁻¹⁴³</td><td class="num">2⁻¹³⁸</td><td class="num">2⁻¹³⁸</td></tr>
-          <tr><td class="num">20%</td><td class="num">0.5%</td><td class="num">0.5%</td><td class="num">2⁻¹³⁵</td><td class="num">2⁻¹³⁵</td><td class="num">2⁻¹²⁸</td><td class="num">2⁻¹²⁸</td></tr>
-          <tr><td class="num">21%</td><td class="num">3.6%</td><td class="num">3.9%</td><td class="num">2⁻¹²⁰</td><td class="num">2⁻¹¹⁹</td><td class="num">2⁻¹¹⁹</td><td class="num">2⁻¹¹⁸</td></tr>
-          <tr><td class="num">22%</td><td class="num">16%</td><td class="num">17%</td><td class="num">2⁻⁹¹</td><td class="num">2⁻⁹⁰</td><td class="num">2⁻¹¹⁰</td><td class="num">2⁻¹⁰⁹</td></tr>
-          <tr><td class="num">23%</td><td class="num">42%</td><td class="num">44%</td><td class="num">2⁻⁵¹</td><td class="num">2⁻⁴⁹</td><td class="num">2⁻¹⁰¹</td><td class="num">2⁻¹⁰¹</td></tr>
-          <tr><td class="num">25%</td><td class="num">92%</td><td class="num">93%</td><td class="num">no bound</td><td class="num">no bound</td><td class="num">2⁻⁸⁶</td><td class="num">2⁻⁸⁵</td></tr>
+          <tr><td>10%</td><td>&lt;0.001%</td><td>&lt;0.001%</td><td>2⁻¹⁹⁹</td><td>2⁻¹⁹⁹</td><td>2⁻²⁵⁹</td><td>2⁻²⁵⁹</td></tr>
+          <tr style="background:var(--secret-wash);font-weight:650"><td>20%</td><td>0.5%</td><td>0.5%</td><td>2⁻¹³⁵</td><td>2⁻¹³⁵</td><td>2⁻¹²⁸</td><td>2⁻¹²⁸</td></tr>
+          <tr><td>21%</td><td>3.6%</td><td>3.9%</td><td>2⁻¹²⁰</td><td>2⁻¹¹⁹</td><td>2⁻¹¹⁹</td><td>2⁻¹¹⁸</td></tr>
+          <tr><td>23%</td><td>42%</td><td>44%</td><td>2⁻⁵¹</td><td>2⁻⁴⁹</td><td>2⁻¹⁰¹</td><td>2⁻¹⁰¹</td></tr>
         </tbody>
       </table>
     </div>
-    <div class="cols c2 tight">
-      <p><b>Small accounts: little changes.</b> Few of them hit a repeated slot, and they hold little stake. Silencing them delays recovery; taking them over could affect safety.</p>
-      <p><b>Large accounts: exposed today too.</b> The 51 largest hold 81% of stake and are on the soft committee over 99% of the time. Taking over the top 5 would already cut safety to 2⁻⁴⁰.</p>
+    <div>
+      <h3 style="font-size:19px;margin-bottom:4px">Attacker with 20% of stake also attacks its best targets each period</h3>
+      <table class="dense sweep">
+        <thead>
+          <tr class="grp"><th></th><th colspan="2">One next vote misses quorum</th><th colspan="2">Safety failure</th></tr>
+          <tr><th>Accounts attacked (stake)</th><th>Today</th><th>P = 3</th><th>Today</th><th>P = 3</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>1 (3.2%)</td><td>50%</td><td>50%</td><td>2⁻¹⁰⁰</td><td>2⁻¹⁰⁰</td></tr>
+          <tr><td>2 (6.1%)</td><td>99%</td><td>99%</td><td>2⁻⁷⁸</td><td>2⁻⁷⁸</td></tr>
+          <tr><td>3 (8.9%)</td><td>&gt;99.9%</td><td>&gt;99.9%</td><td>2⁻⁶¹</td><td>2⁻⁶¹</td></tr>
+          <tr><td>5 (13.9%)</td><td>&gt;99.9%</td><td>&gt;99.9%</td><td>2⁻³⁶</td><td>2⁻³⁶</td></tr>
+          <tr><td>10 (23.7%)</td><td>&gt;99.9%</td><td>&gt;99.9%</td><td>2⁻⁹</td><td>2⁻⁹</td></tr>
+        </tbody>
+      </table>
     </div>
-    <p class="mute" style="font-size:15px">P = 3, depth 24, end of a 3M-round key’s life, attacker withholding blocks throughout. Counts only accounts that size does not already give away. Treating large accounts as newly predictable gives 0.6%, 2⁻¹⁴⁰ and 2⁻⁷¹ at 19%. Mainnet stake from <a href="https://algotables.github.io/data/stake.csv" style="color:inherit">algotables.github.io</a>. Estimates, not a proof.</p>
+    <p class="mute" style="font-size:15px">Attacked accounts are silenced (quorum, liveness) or taken over (safety). The top table does not attack accounts selected over 99% of the time, since their size already gives them away. Highlighted: attacker stake used in the ePrint 2023/1344 notebook. P = 3 is at the end of a 3M-round key’s life, with blocks withheld throughout. <a href="https://algotables.github.io/data/stake.csv" style="color:inherit">Mainnet stake</a>. Estimates, not a proof.</p>
   </div>
 </section>
 
