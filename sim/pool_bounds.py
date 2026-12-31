@@ -10,6 +10,7 @@ See README.md. Standard library only.
 import argparse
 import csv
 import math
+import random
 from collections import namedtuple
 from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
@@ -141,11 +142,22 @@ def next_miss(args):
     return math.fsum(p * miss_at(step, alpha, k) for k, p in enumerate(dist))
 
 
+ALWAYS = 0.99  # selection probability above which size alone gives an account away
+
+
+def unpredictable_by_size(stakes, step):
+    return tuple(w for w in stakes if -expm1(-step.E * w) < ALWAYS)
+
+
 def evaluate(args):
-    """Averages over the predictable-stake distribution, so rare bad periods count."""
+    """Averages over the predictable-stake distribution, so rare bad periods count.
+    With a trailing True, only accounts that size does not already give away can
+    become predictable. The rest still count as honest stake."""
+    *args, extra_only = args if len(args) == 8 else (*args, False)
     stakes, alpha, used, slots, soft, cert, next_ = args
     steps = {"soft": soft, "cert": cert, "next": next_}
-    d = {s: predictable_distribution(stakes, steps[s], used, slots) for s in ("soft", "cert", "next")}
+    pick = unpredictable_by_size if extra_only else (lambda w, step: w)
+    d = {s: predictable_distribution(pick(stakes, steps[s]), steps[s], used, slots) for s in ("soft", "cert", "next")}
     avg = lambda s, f: math.fsum(p * f(k) for k, p in enumerate(d[s]))
     miss = {s: avg(s, lambda k: miss_at(steps[s], alpha, k)) for s in d}
     base = miss_at(next_, alpha, 0)
@@ -257,6 +269,109 @@ def compare(stakes, alpha, pool):
         print(f"| {v.name} | {v.vote_bytes(2)} B | {v.vote_bytes(6, v.slots):,} B | {v.bundle_mib():.1f} MiB | {2 ** (v.depth - 23)}x | {v.rounds * 2.8 / DAY:.0f} | {min(limit, v.rotate * v.pool) / rate:.0f} |")
 
 
+def poisson(rng, lam):
+    """Poisson sample: Knuth's method in chunks for small means, else by gamma splitting."""
+    n = 0
+    while lam > 30:
+        m = int(lam * 7 / 8)
+        g = rng.gammavariate(m, 1)
+        if g > lam:
+            return n + sum(rng.random() < lam / g for _ in range(m - 1))
+        n, lam = n + m, lam - g
+    limit, prod = exp(-lam), rng.random()
+    while prod > limit:
+        n, prod = n + 1, prod * rng.random()
+    return n
+
+
+def budget(args):
+    """An attacker that can take over or silence `k` accounts in a period, chosen
+    just before they vote. Returns (P(two soft quorums), P(next misses quorum)).
+
+    It ranks an account by its expected votes, or by its exact votes if a repeated
+    pool slot reveals them. used = 0 is today's VRF. Safety is a rare event, so it is
+    estimated by importance sampling: every vote count is drawn from a Poisson with a
+    raised mean, and each sample is weighted by the likelihood ratio.
+    """
+    stakes, alpha, used, k, samples, seed = args
+    rng = random.Random(seed)
+    out = []
+    for name in ("soft", "next"):
+        step, safety = TODAY[name], name == "soft"
+        lam = [step.E * w for w in stakes]  # sorted, largest first
+        show = [-expm1(used * expm1(-x)) for x in lam]
+        top, rest = sum(lam[:k]), sum(lam[k:])
+        double, single = alpha * step.E + top, rest
+        tilt = 0.0
+        if safety:  # tilt so that the mean of 2X + Y is the threshold 2t
+            lo, hi = 0.0, 2.0
+            for _ in range(60):
+                tilt = (lo + hi) / 2
+                if 2 * double * exp(2 * tilt) + single * exp(tilt) < 2 * step.t:
+                    lo = tilt
+                else:
+                    hi = tilt
+        log_norm = double * expm1(2 * tilt) + single * expm1(tilt)
+        acc = 0.0
+        for _ in range(samples):
+            # Exact votes of accounts whose slot repeated; the rest stay in bulk.
+            known = {j: poisson(rng, lam[j] * exp(tilt * (2 if j < k else 1)))
+                     for j, s in enumerate(show) if rng.random() < s}
+            # Take the k best scores: known counts against the largest hidden means.
+            hidden, j = [], 0
+            while len(hidden) < k and j < len(lam):
+                if j not in known:
+                    hidden.append(j)
+                j += 1
+            scores = sorted([(c, i) for i, c in known.items()] + [(lam[i], i) for i in hidden], reverse=True)
+            chosen = {i for _, i in scores[:k]}
+            drawn = {i: poisson(rng, lam[i] * exp(tilt * (2 if i < k else 1)))
+                     for i in chosen | set(range(k)) if i not in known}
+            votes = {**known, **drawn}
+            bulk = poisson(rng, max(0.0, rest - sum(lam[i] for i in votes if i >= k)) * exp(tilt))
+            taken = sum(votes[i] for i in chosen)
+            honest = bulk + sum(votes.values()) - taken
+            if safety:
+                own = poisson(rng, alpha * step.E * exp(2 * tilt))
+                if 2 * (own + taken) + honest >= 2 * step.t:
+                    score = 2 * own + bulk + sum(c * (2 if i < k else 1) for i, c in votes.items())
+                    acc += exp(log_norm - tilt * score)
+            else:
+                acc += honest < step.t
+        out.append(acc / samples)
+    return tuple(out)
+
+
+def targeted(raw, pool):
+    """Compare with a VRF attacker that also targets accounts by size."""
+    v = next(x for x in LEVERS if x.p == 3 and x.depth == 24)
+    total, steps = sum(raw), (TODAY["soft"], TODAY["cert"], TODAY["next"])
+    stakes = {a: tuple(sorted((x / total * (1 - a) for x in raw), reverse=True)) for a in SWEEP}
+    used = {a: attacks(a, v.p, v.rounds)[-1][2] / v.pool for a in SWEEP}
+    print(f"Accounts selected at least {ALWAYS:.0%} of the time, at 19% attacker stake:\n")
+    for name in ("next", "soft", "cert"):
+        big = len(stakes[.19]) - len(unpredictable_by_size(stakes[.19], TODAY[name]))
+        print(f"- {name}: {big} accounts with {sum(stakes[.19][:big]) / .81:.0%} of honest stake")
+    print("\nOnly accounts that size does not give away can become predictable:\n")
+    print("| Attacker stake | Next misses, VRF | Next misses | B.1, VRF | B.1, if silenced | A.1, VRF | A.1, if compromised |")
+    print("|---|---|---|---|---|---|---|")
+    rows = list(pool.map(evaluate, [(stakes[a], a, u, 1, *steps, True) for a in SWEEP for u in (0, used[a])]))
+    for i, a in enumerate(SWEEP):
+        y, x = rows[2 * i:2 * i + 2]
+        print(f"| {a:.0%} | {y['miss']:.2g} | {x['miss']:.2g} | {min(0, y['B1']):.0f} | {min(0, x['B1']):.0f} | {y['A1']:.0f} | {x['A1']:.0f} |")
+    print("\nThe attacker picks K accounts per period, by size or by revealed votes (19% attacker stake):\n")
+    print("| K | Stake of the K largest | A.1, VRF | A.1 | Next misses, VRF | Next misses |\n|---|---|---|---|---|---|")
+    ks, a, parts = (0, 1, 2, 3, 5, 10), .19, 8
+    jobs = [(stakes[a], a, u, k, 2500, f"{k}/{u}/{i}") for k in ks for u in (0, used[a]) for i in range(parts)]
+    got = list(pool.map(budget, jobs))
+    for n, k in enumerate(ks):
+        cell = []
+        for m in range(2):
+            part = got[(2 * n + m) * parts:(2 * n + m + 1) * parts]
+            cell.append([sum(x[i] for x in part) / parts for i in range(2)])
+        print(f"| {k} | {sum(stakes[a][:k]):.1%} | {log(cell[0][0]) / log(2):.1f} | {log(cell[1][0]) / log(2):.1f} | {cell[0][1]:.2%} | {cell[1][1]:.2%} |")
+
+
 SWEEP = (.05, .10, .15, .17, .19, .20, .21, .22, .23, .25)
 
 
@@ -329,17 +444,18 @@ def main():
     ap.add_argument("-s", "--stake", help="CSV of honest stakes; see read_stakes")
     ap.add_argument("-l", "--levers", action="store_true", help="compare design changes instead")
     ap.add_argument("-w", "--sweep", action="store_true", help="vary the attacker stake for the recommended design instead")
+    ap.add_argument("-t", "--targeted", action="store_true", help="compare with a VRF attacker that targets accounts by size")
     o = ap.parse_args()
     if not 0 < o.attacker < 0.5:
         ap.error("attacker must be between 0 and 0.5")
     alpha = o.attacker
     groups = {o.stake: read_stakes(o.stake)} if o.stake else synthetic()
-    print(f"{'P=3, depth 24, 3M-round keys' if o.sweep else f'Attacker {alpha:.1%}'}. Bounds are log2 of a failure probability; 0 means no useful bound.")
+    print(f"{'P=3, depth 24, 3M-round keys' if o.sweep or o.targeted else f'Attacker {alpha:.1%}'}. Bounds are log2 of a failure probability; 0 means no useful bound.")
     with ProcessPoolExecutor() as pool:
         for name, raw in groups.items():
-            if o.sweep:
+            if o.sweep or o.targeted:
                 print(f"\n## {name}\n")
-                sweep(raw, pool)
+                (sweep if o.sweep else targeted)(raw, pool)
                 continue
             total = sum(raw)
             stakes = tuple(sorted((x / total * (1 - alpha) for x in raw), reverse=True))

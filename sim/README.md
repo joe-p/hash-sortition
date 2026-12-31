@@ -8,10 +8,11 @@ python3 sim/pool_bounds.py --attacker 0.19   # synthetic stake distributions
 python3 sim/pool_bounds.py --stake file.csv  # uses the `stake` column of Online rows, or the last field if there is no header
 mise run poollevers                          # compare design changes on the mainnet snapshot (about 30 seconds)
 mise run poolsweep                           # vary the attacker stake for P = 3, depth 24 (about 30 seconds)
+mise run pooltargeted                        # compare with a VRF attacker that targets accounts by size (about 10 seconds)
 python3 sim/pool_bounds.py --levers --stake file.csv   # the same for another stake file
 ```
 
-Needs only Python 3. `results.md` is the default output (synthetic stake). `results-mainnet.md` is the output of `mise run poollevers`, and the source of the table in SPEC.md section 5.2. `results-attacker.md` is the output of `mise run poolsweep`, and the source of the table in the slides.
+Needs only Python 3. `results.md` is the default output (synthetic stake). `results-mainnet.md` is the output of `mise run poollevers`, and the source of the table in SPEC.md section 5.2. `results-attacker.md` is the output of `mise run poolsweep`. `results-targeted.md` is the output of `mise run pooltargeted`, and the source of the table in the slides.
 
 `mainnet-stake-2026-12-30.csv` is a snapshot of mainnet accounts with online stake (1,451 Online rows), sourced from <https://algotables.github.io/data/stake.csv>. The script uses its `stake` and `status` columns and treats every online account as honest.
 
@@ -41,6 +42,13 @@ Withheld blocks: the attacker holds the lowest proposal in 19% of periods. It se
 ## Comparing design changes
 
 `--levers` evaluates each design at key expiry under withheld blocks, or at its rotation point if that comes first, and times a stuck round starting from an unused pool. The bundle column is for the depth shown, not the maximum depth that message limits must allow. Not modelled: a pool counter in the block header, and soft-voting only after receiving the block.
+
+## Comparing fairly with ECVRF
+
+Large accounts are on almost every committee, so an attacker can target them under ECVRF too. `--targeted` accounts for that in two ways:
+
+1. Only accounts selected less than 99% of the time can become predictable. Moving the cutoff between 90% and 99.9999% changes A.1 at 19% attacker stake only between 2^-138 and 2^-137.
+2. The attacker takes over or silences `K` accounts per period. Under ECVRF it picks the largest. With slot reuse it also knows the exact votes of accounts whose slot repeated. This is a simulation, with importance sampling for the rare safety event.
 
 ## Limits
 

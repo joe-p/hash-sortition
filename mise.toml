@@ -32,3 +32,8 @@ run = "python3 pool_bounds.py --levers --stake mainnet-stake-2026-12-30.csv"
 description = "Vary the attacker stake for the recommended design on the mainnet stake snapshot"
 dir = "sim"
 run = "python3 pool_bounds.py --sweep --stake mainnet-stake-2026-12-30.csv"
+
+[tasks.pooltargeted]
+description = "Compare with a VRF attacker that targets accounts by size, on the mainnet stake snapshot"
+dir = "sim"
+run = "python3 pool_bounds.py --targeted --stake mainnet-stake-2026-12-30.csv"

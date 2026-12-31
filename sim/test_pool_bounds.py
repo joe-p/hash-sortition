@@ -67,6 +67,33 @@ class PredictableStake(unittest.TestCase):
         self.assertEqual(predictable_distribution([.4, .41], TODAY["next"], 0), [1.0])
 
 
+class Budget(unittest.TestCase):
+    STAKES = tuple(sorted((x / sum(1 / i for i in range(1, 201)) * .81 for x in (1 / i for i in range(1, 201))), reverse=True))
+
+    def test_poisson(self):
+        rng = random.Random(3)
+        for lam in (0, 2.5, 80):
+            xs = [poisson(rng, lam) for _ in range(20000)]
+            mean = sum(xs) / len(xs)
+            self.assertAlmostEqual(mean, lam, delta=.05 * lam ** .5 + 1e-9)
+            self.assertAlmostEqual(sum((x - mean) ** 2 for x in xs) / len(xs), lam, delta=.05 * lam + 1e-9)
+
+    def test_vrf_matches_exact_bounds(self):
+        """Without slot reuse, taking the k largest just moves their stake."""
+        for k in (0, 1, 2):
+            top = sum(self.STAKES[:k])
+            a1, miss = budget((self.STAKES, .19, 0, k, 6000, 1))
+            self.assertAlmostEqual(log2(log(a1)), log2(log_double_soft(TODAY["soft"], .19 + top)), delta=.3)
+            self.assertAlmostEqual(miss, miss_prob(TODAY["next"], .81 - top), delta=.02)
+
+    def test_more_knowledge_helps_the_attacker(self):
+        """Among equal accounts size says nothing, so revealed votes must help."""
+        equal = (.81 / 300,) * 300
+        blind, informed = (budget((equal, .19, used, 20, 3000, 1)) for used in (0, 1.0))
+        self.assertGreater(log2(log(informed[0])), log2(log(blind[0])) + 2)
+        self.assertGreater(informed[1], blind[1] + .05)
+
+
 class StakeFile(unittest.TestCase):
     def read(self, text):
         with tempfile.NamedTemporaryFile("w", suffix=".csv") as f:

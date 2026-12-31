@@ -280,7 +280,8 @@ A same-step pool repeat lets others predict an account's selection for that step
 
 - `P = 3` was chosen because it brings liveness close to the level with nothing predictable, for one constant changed, one more tree level (32 bytes) and twice the key generation of `P = 2`. `d_max` stays 26, so the limits of section 4.7 are unaffected.
 - A missed quorum is a delay and a retry, not a fork, and only affects periods `p >= P`.
-- Safety under compromise is not restored by any option. It is driven by single large accounts repeating, and assumes the adversary takes over every predictable account between learning the seed and the vote.
+- **The table overstates the difference from ECVRF.** It treats large accounts as unpredictable until a slot repeats, but size already gives them away: at 19% attacker stake, the 51 largest accounts hold 81% of honest stake and are each on the `Soft` committee at least 99% of the time. An adversary that can silence or compromise accounts on demand can target them today. Counting only accounts below 99%, the recommended design gives 0.04% missed next votes, B.1 of 2^-143 and A.1 of 2^-138, the same as ECVRF. An adversary limited to the `K` best accounts per period also gains almost nothing from repeated slots: for `K = 5`, A.1 is about 2^-40 with either scheme (`mise run pooltargeted`).
+- Safety under compromise is not restored by any option in the table. It is driven by single large accounts repeating, and assumes the adversary takes over every predictable account between learning the seed and the vote.
 - These are estimates, not a proof. The cited analysis does not cover selections known in advance, and the table does not cover an adversary that searches for unusually bad periods. [sim/README.md](./sim/README.md) lists the assumptions.
 
 ## 6. Costs
