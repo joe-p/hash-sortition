@@ -46,8 +46,7 @@ svg text.m{fill:var(--mute)} svg text.mono{font-family:var(--mono);font-size:16p
 .pick button,#nav button{font:inherit;font-size:17px;color:var(--ink);background:var(--paper);border:1px solid #8d93a3;border-radius:5px;padding:6px 12px;cursor:pointer}
 .pick button:hover,#nav button:hover{background:var(--wash)}
 .pick button[aria-pressed=true]{background:var(--secret);border-color:var(--secret);color:#fff}
-button:focus-visible,.hit:focus-visible{outline:3px solid var(--secret);outline-offset:2px}
-.hit{cursor:pointer}
+button:focus-visible{outline:3px solid var(--secret);outline-offset:2px}
 .big{font-size:44px;font-weight:700;letter-spacing:-.02em;line-height:1.1;font-variant-numeric:tabular-nums}
 .strip{display:flex;gap:3px;height:36px}
 .strip span{width:39px;border-radius:3px;flex:none}
@@ -97,27 +96,11 @@ button:focus-visible,.hit:focus-visible{outline:3px solid var(--secret);outline-
   <div class="body">
     <svg viewBox="0 0 1152 250" role="img" aria-label="Timeline: register the root, then the seed becomes known, then hash secret with seed and reveal if selected"><g id="timeline"></g></svg>
     <div class="cols c3">
-      <div><h3>Secret until used</h3><p>The root reveals nothing about the secrets under it.</p></div>
+      <div><h3>Secret until used</h3><p>The root reveals nothing about the secrets under it, which all come from one master seed.</p></div>
       <div><h3>Only one answer</h3><p>The secret was fixed before the seed existed, so there is nothing to retry.</p></div>
-      <div><h3>Checkable by anyone</h3><p>A Merkle path proves the secret was in the tree all along.</p></div>
+      <div><h3>Checkable by anyone</h3><p>A Merkle path proves the secret was in the tree all along. The secret and its path are the <b>credential</b>.</p></div>
     </div>
     <p class="small mute">This is an “indexed VRF” (Esgin et al., AsiaCCS 2023). The work here is fitting it to Algorand’s rounds, periods and steps.</p>
-  </div>
-</section>
-
-<section class="slide">
-  <h2>A credential is one secret plus the hashes needed to climb back to the root</h2>
-  <div class="body">
-    <div class="fig">
-      <svg viewBox="0 0 800 440" id="toy" role="group" aria-label="Merkle tree with eight slots. Select a slot to see its path."></svg>
-      <div>
-        <p><span class="kS">Revealed secret</span><br>one 32-byte value</p>
-        <p><span class="kB">Sibling hashes</span><br>sent with it, one per level</p>
-        <p><b>Recomputed nodes</b><br>the verifier hashes upward and compares the result with the registered root</p>
-        <p class="mute small" id="toymsg" style="margin-top:22px"></p>
-      </div>
-    </div>
-    <p class="small mute">Toy tree with 8 slots; click a slot to change it. The recommended tree has 2<sup>24</sup> slots, about 16.8 million, all derived from one master seed.</p>
   </div>
 </section>
 
@@ -129,7 +112,7 @@ button:focus-visible,.hit:focus-visible{outline:3px solid var(--secret);outline-
       <div><h3>Steps need separate secrets</h3><p>If one secret covered a whole period, revealing it to propose would also tell everyone whether you are on the soft and cert committees.</p></div>
       <div><h3>Periods have no upper limit</h3><p>When a period fails, the round retries in a new one. We cannot generate a secret for every possible period in advance.</p></div>
     </div>
-    <p>So each (round, period) pair is assigned a <b>slot</b> in the tree. The next slide covers the steps inside a slot, and the one after covers unlimited periods.</p>
+    <p>So each (round, period) pair is assigned one leaf of the tree, called its <b>slot</b>. The next slide covers the steps inside a slot, and the one after covers unlimited periods.</p>
   </div>
 </section>
 
@@ -338,23 +321,6 @@ $('vrfflow').innerHTML=
   for(const [x,w,t,a,b,f,s] of it) h+=`<circle cx="${x+174}" cy="40" r="9" fill="${s}"/>`+txt(x+174,18,w,{c:'m',z:18})+line(x+174,49,x+174,84,s,2)+rect(x,84,348,140,f,s,2)+txt(x+174,124,t,{b:1,z:22})+txt(x+174,163,a,{z:19})+txt(x+174,191,b,{z:19});
   $('timeline').innerHTML=h})();
 
-function toy(sel){
-  const X=(l,p)=>50+(p+.5)*2**l*87.5,Y=l=>330-l*95; let h='';
-  const on=(l,p)=>(sel>>l)===p, sib=(l,p)=>l<3&&((sel>>l)^1)===p;
-  for(let l=1;l<=3;l++)for(let p=0;p<8>>l;p++)for(const c of[2*p,2*p+1])
-    h+=line(X(l,p),Y(l),X(l-1,c),Y(l-1),on(l-1,c)?C.ink:C.line,on(l-1,c)?3:1.5);
-  for(let l=0;l<=3;l++)for(let p=0;p<8>>l;p++){
-    const root=l===3,w=root?190:58,f=root?C.ink:sib(l,p)?C.b:C.w,s=on(l,p)?C.ink:sib(l,p)?C.b:C.line;
-    h+=rect(X(l,p)-w/2,Y(l)-19,w,38,f,s,on(l,p)?3:1.5)+(root?txt(X(l,p),Y(l)+6,'Registered root',{f:'#fff',b:1}):'')}
-  for(let p=0;p<8;p++){const o=p===sel;
-    h+=`<g class="hit" tabindex="0" role="button" aria-label="Slot ${p}" aria-pressed="${o}" data-p="${p}"><rect x="${X(0,p)-42}" y="345" width="84" height="90" fill="transparent"/>`+
-      line(X(0,p),349,X(0,p),372,o?C.ink:C.line,o?3:1.5)+rect(X(0,p)-36,372,72,34,o?C.s:C.g,o?C.s:C.line)+txt(X(0,p),395,o?'secret':'hidden',{f:o?'#fff':C.mute,z:16})+txt(X(0,p),428,'slot '+p,{z:16,c:'m'})+'</g>'}
-  $('toy').innerHTML=h;
-  $('toymsg').textContent=`Slot ${sel} sends 1 secret and 3 sibling hashes. The other 7 secrets stay hidden.`;
-  $('toy').querySelectorAll('.hit').forEach(g=>{const go=()=>{toy(+g.dataset.p);$('toy').querySelector(`[data-p="${g.dataset.p}"]`).focus({preventScroll:true})};
-    g.onclick=go;g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();go()}}});
-}
-toy(2);
 
 (()=>{let h=txt(0,18,'Round r',{a:'start',b:1,z:20});
   const st=['Propose','Soft','Cert','Next …'];
