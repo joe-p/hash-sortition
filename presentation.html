@@ -299,29 +299,13 @@ weight = sortition(out, stake)             <i>// same stake-weighted rule as tod
 </section>
 
 <section class="slide">
-  <h2>The credential has proofs behind it; its effect on consensus does not yet</h2>
-  <div class="body">
-    <table>
-      <thead><tr><th style="width:290px">Status</th><th>What it covers</th></tr></thead>
-      <tbody>
-        <tr><td><b>Machine-checked</b><br><span class="mute small">Lean 4</span></td><td>Honest credentials always verify. Each key has only one valid output per vote unless SHA-512/256 collides, even for a malicious key. Pool reuse never exposes a period-0 seed secret.</td></tr>
-        <tr><td><b>Proved on paper</b><br><span class="mute small">not mechanized or reviewed</span></td><td>Unrevealed outputs look random, with hashes modeled as random oracles. The quantum version covers one challenged output at a time.</td></tr>
-        <tr><td><b>Proof sketch</b></td><td>The quantum version for many outputs at once, for repeated key registrations, and for the chain of seeds.</td></tr>
-        <tr><td><b>Not established</b></td><td>That Algorand’s safety and liveness arguments carry over, especially when some recovery committees are predictable after pool reuse. We have estimates only.</td></tr>
-      </tbody>
-    </table>
-    <p>The Go reference implementation matches the Lean definitions on shared test vectors.</p>
-  </div>
-</section>
-
-<section class="slide">
   <h2>What is still open</h2>
   <div class="body">
     <div class="cols c2" style="row-gap:36px">
       <div><h3>How much predictability is safe?</h3><p>We have estimates from mainnet stake. We still need a proof that agreement tolerates it, including an attacker that waits for unusually bad periods.</p></div>
       <div><h3>Can we shrink votes on the wire?</h3><p>Neighboring slots share most of their path. Extending <code>vpack</code> could cut a typical next-round credential to about 208 bytes, at the cost of relay memory. It is not built yet.</p></div>
       <div><h3>How do we switch over?</h3><p>VRF keys and hash keys have to work side by side across a protocol upgrade.</p></div>
-      <div><h3>Who checks the work?</h3><p>The design needs an external cryptographic review, a second implementation and a real go-algorand integration.</p></div>
+      <div><h3>Who checks the work?</h3><p>Lean proofs cover correctness and uniqueness. The unpredictability proofs are on paper and unreviewed. The design still needs external cryptographic review, a second implementation and a real go-algorand integration.</p></div>
     </div>
     <p class="mute" style="border-top:1px solid var(--line);padding-top:22px">Start with SPEC.md for the design, SECURITY.md for the proofs, and <code>ref/</code> for readable Go code.</p>
   </div>
