@@ -109,11 +109,11 @@ button:focus-visible{outline:3px solid var(--secret);outline-offset:2px}
 
 <section class="slide">
   <h2>The main cost is size: proofs grow from 80 to 864 bytes</h2>
-  <div class="body" style="gap:22px">
+  <div class="body" style="gap:14px">
     <div>
       <p class="small" style="margin-bottom:6px"><b>ECVRF proof</b>, 80 bytes</p>
       <div class="strip"><span class="fill-g" style="width:103px"></span></div>
-      <p class="small" style="margin:16px 0 6px"><b>Hash proof</b>, 864 bytes: <span class="kS">1 secret</span> and <span class="kB">26 sibling hashes</span> up to the root</p>
+      <p class="small" style="margin:10px 0 6px"><b>Hash proof</b>, 864 bytes: <span class="kS">1 secret</span> and <span class="kB">26 sibling hashes</span> up to the root</p>
       <div class="strip" id="cred"></div>
     </div>
     <table>
@@ -123,7 +123,8 @@ button:focus-visible{outline:3px solid var(--secret);outline-offset:2px}
         <tr><td>Registered key</td><td>32 bytes</td><td>32 bytes</td></tr>
         <tr><td>Key generation</td><td>One key pair</td><td>36 s on 8 arm64 cores, about 11 min on one Xeon core</td></tr>
         <tr><td>Participant storage</td><td>Secret key</td><td>32-byte seed, plus an optional 1 MiB cache</td></tr>
-        <tr><td>Typical certificate</td><td>About 190 KB</td><td>About 580 KB, for roughly 500 voters</td></tr>
+        <tr><td>Certificate, 150 voters</td><td>About 74 KB</td><td>About 193 KB, typical on mainnet today</td></tr>
+        <tr><td>Certificate, 500 voters</td><td>About 243 KB</td><td>About 635 KB, if stake were more spread out</td></tr>
       </tbody>
     </table>
   </div>
