@@ -10,6 +10,7 @@
   --secret:#2d2df1; --secret-wash:#e6e6ff;   /* the revealed secret */
   --sib:#0b8783; --sib-wash:#d5f0ee;         /* sibling hashes sent along */
   --pool:#a34a00; --pool-wash:#ffe9d2;       /* recovery pool */
+  --risk-wash:#fde3e3;                       /* not quantum-resistant */
   --mono:ui-monospace,"SF Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace;
 }
 *{box-sizing:border-box;margin:0;padding:0}
@@ -133,7 +134,7 @@ button:focus-visible{outline:3px solid var(--secret);outline-offset:2px}
     <table class="cmp">
       <thead><tr><th style="width:215px">Scheme</th><th>Built on</th><th>Quantum-resistant</th><th class="num">Public key</th><th class="num">Proof</th><th class="num">Verify</th><th style="width:330px">Catch</th></tr></thead>
       <tbody>
-        <tr><td><b>ECVRF</b>, today</td><td>Elliptic curves</td><td>No</td><td class="num">32 B</td><td class="num">80 B</td><td class="num">&lt; 1 ms</td><td>Broken by a large quantum computer</td></tr>
+        <tr style="background:var(--risk-wash)"><td><b>ECVRF</b>, today</td><td>Elliptic curves</td><td><b>No</b></td><td class="num">32 B</td><td class="num">80 B</td><td class="num">&lt; 1 ms</td><td>Broken by a large quantum computer</td></tr>
         <tr><td><b>LB-VRF</b>, 2021</td><td>Lattices (MSIS, MLWE)</td><td>Yes</td><td class="num">3.32 KB</td><td class="num">4.94 KB</td><td class="num">1 ms</td><td>Each key is good for only a few outputs, or one at this size</td></tr>
         <tr><td><b>LaV</b>, 2023</td><td>Lattices (MSIS, MLWR)</td><td>Yes</td><td class="num">5.81 KB</td><td class="num">10.27 KB</td><td class="num">–</td><td>Unlimited use, but about 12 times our proof size</td></tr>
         <tr><td><b>BMR26</b>, fully proven</td><td>Lattices (NTRU) and symmetric ciphers</td><td>Yes</td><td class="num">1.2 KB</td><td class="num">150.8 MB</td><td class="num">4.7 s</td><td>Strongest security proof, but far too large to gossip</td></tr>
