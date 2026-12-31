@@ -82,9 +82,10 @@ class Budget(unittest.TestCase):
         """Without slot reuse, taking the k largest just moves their stake."""
         for k in (0, 1, 2):
             top = sum(self.STAKES[:k])
-            a1, miss = budget((self.STAKES, .19, 0, k, 6000, 1))
+            a1, miss, soft, cert = budget((self.STAKES, .19, 0, k, 6000, 1))
             self.assertAlmostEqual(log2(log(a1)), log2(log_double_soft(TODAY["soft"], .19 + top)), delta=.3)
-            self.assertAlmostEqual(miss, miss_prob(TODAY["next"], .81 - top), delta=.02)
+            for name, got in (("next", miss), ("soft", soft), ("cert", cert)):
+                self.assertAlmostEqual(got, miss_prob(TODAY[name], .81 - top), delta=.02)
 
     def test_more_knowledge_helps_the_attacker(self):
         """Among equal accounts size says nothing, so revealed votes must help."""

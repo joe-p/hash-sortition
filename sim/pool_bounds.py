@@ -284,9 +284,12 @@ def poisson(rng, lam):
     return n
 
 
+BUDGET_EVENTS = (("soft", True), ("next", False), ("soft", False), ("cert", False))  # (step, safety): two quorums, or a miss
+
+
 def budget(args):
     """An attacker that can take over or silence `k` accounts in a period, chosen
-    just before they vote. Returns (P(two soft quorums), P(next misses quorum)).
+    just before they vote. Returns the probabilities of BUDGET_EVENTS.
 
     It ranks an account by its expected votes, or by its exact votes if a repeated
     pool slot reveals them. used = 0 is today's VRF. Safety is a rare event, so it is
@@ -296,8 +299,8 @@ def budget(args):
     stakes, alpha, used, k, samples, seed = args
     rng = random.Random(seed)
     out = []
-    for name in ("soft", "next"):
-        step, safety = TODAY[name], name == "soft"
+    for name, safety in BUDGET_EVENTS:
+        step = TODAY[name]
         lam = [step.E * w for w in stakes]  # sorted, largest first
         show = [-expm1(used * expm1(-x)) for x in lam]
         top, rest = sum(lam[:k]), sum(lam[k:])
@@ -365,7 +368,8 @@ def targeted(raw, pool):
 
 def budget_table(stakes, a, u, pool):
     print(f"\nThe attacker picks K accounts per period, by size or by revealed votes ({a:.0%} attacker stake):\n")
-    print("| K | Stake of the K largest | A.1, VRF | A.1 | Next misses, VRF | Next misses |\n|---|---|---|---|---|---|")
+    print("| K | Stake of the K largest | A.1, VRF | A.1 | Next misses, VRF | Next misses | B.1, VRF | B.1 |\n|---|---|---|---|---|---|---|---|")
+    prop = miss_prob(TODAY["prop"], 1 - a)
     ks, parts = (0, 1, 2, 3, 5, 10), 8
     jobs = [(stakes, a, x, k, 2500, f"{k}/{x}/{i}") for k in ks for x in (0, u) for i in range(parts)]
     got = list(pool.map(budget, jobs))
@@ -373,9 +377,9 @@ def budget_table(stakes, a, u, pool):
         cell = []
         for m in range(2):
             part = got[(2 * n + m) * parts:(2 * n + m + 1) * parts]
-            cell.append([sum(x[i] for x in part) / parts for i in range(2)])
-        print(f"| {k} | {sum(stakes[:k]):.1%} | {log(cell[0][0]) / log(2):.1f} | {log(cell[1][0]) / log(2):.1f} | {cell[0][1]:.2%} | {cell[1][1]:.2%} |")
-
+            cell.append([sum(x[i] for x in part) / parts for i in range(len(BUDGET_EVENTS))])
+        b1 = [PERIODS * log(period_failure(a, prop, c[2], c[3])) / log(2) for c in cell]
+        print(f"| {k} | {sum(stakes[:k]):.1%} | {log(cell[0][0]) / log(2):.1f} | {log(cell[1][0]) / log(2):.1f} | {cell[0][1]:.2%} | {cell[1][1]:.2%} | {b1[0]:.0f} | {b1[1]:.0f} |")
 
 
 SWEEP = (.05, .10, .15, .17, .19, .20, .21, .22, .23, .25)
