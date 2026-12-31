@@ -51,9 +51,6 @@ svg text.m{fill:var(--mute)} svg text.mono{font-family:var(--mono);font-size:16p
 .pick button[aria-pressed=true]{background:var(--secret);border-color:var(--secret);color:#fff}
 button:focus-visible{outline:3px solid var(--secret);outline-offset:2px}
 .big{font-size:44px;font-weight:700;letter-spacing:-.02em;line-height:1.1;font-variant-numeric:tabular-nums}
-.strip{display:flex;gap:3px;height:36px}
-.strip span{width:39px;border-radius:3px;flex:none}
-.fill-s{background:var(--secret)}.fill-b{background:var(--sib)}.fill-g{background:#8d93a3}
 #nav{position:absolute;right:20px;bottom:14px;display:flex;gap:8px;align-items:center;z-index:5}
 #nav button{font-size:15px;padding:3px 10px}
 #count{font-size:15px;color:var(--mute);min-width:56px;text-align:center;font-variant-numeric:tabular-nums}
@@ -108,23 +105,19 @@ button:focus-visible{outline:3px solid var(--secret);outline-offset:2px}
 </section>
 
 <section class="slide">
-  <h2>The main cost is size: proofs grow from 80 to 864 bytes</h2>
-  <div class="body" style="gap:14px">
-    <div>
-      <p class="small" style="margin-bottom:6px"><b>ECVRF proof</b>, 80 bytes</p>
-      <div class="strip"><span class="fill-g" style="width:103px"></span></div>
-      <p class="small" style="margin:10px 0 6px"><b>Hash proof</b>, 864 bytes: <span class="kS">1 secret</span> and <span class="kB">26 sibling hashes</span> up to the root</p>
-      <div class="strip" id="cred"></div>
-    </div>
+  <h2>The main costs are proof size and key generation time</h2>
+  <div class="body">
     <table>
       <thead><tr><th style="width:250px"></th><th style="width:220px">ECVRF today</th><th>Hash sortition, 3M-round key</th></tr></thead>
       <tbody>
         <tr><td>Quantum-resistant</td><td>No</td><td>Yes, for sortition only. Vote signatures are still Ed25519</td></tr>
+        <tr><td>Proof size</td><td>80 bytes</td><td>864 bytes: <span class="kS">1 secret</span> and <span class="kB">26 sibling hashes</span>, 32 bytes each</td></tr>
         <tr><td>Registered key</td><td>32 bytes</td><td>32 bytes</td></tr>
-        <tr><td>Key generation</td><td>One key pair</td><td>36 s on 8 arm64 cores, about 11 min on one Xeon core</td></tr>
+        <tr><td>Key generation</td><td>One key pair</td><td>2.1 billion hashes: 36 s on 8 arm64 cores, 11 min on one Xeon core</td></tr>
         <tr><td>Participant storage</td><td>Secret key</td><td>32-byte seed, plus an optional 1 MiB cache</td></tr>
         <tr><td>Certificate, 150 voters</td><td>About 74 KB</td><td>About 193 KB, typical on mainnet today</td></tr>
         <tr><td>Certificate, 500 voters</td><td>About 243 KB</td><td>About 635 KB, if stake were more spread out</td></tr>
+        <tr><td>Certificate, 1,112 voters</td><td>About 540 KB</td><td>About 1.41 MB, worst case: every voter has one vote</td></tr>
       </tbody>
     </table>
   </div>
@@ -398,7 +391,6 @@ slot(2);
     h+=arrow(270,125,386,y+41)+rect(390,y+8,250,66,i===2?C.sw:C.w,i===2?C.s:C.line)+txt(515,y+47,a,{c:'mono'})+arrow(640,y+41,712,y+41)+txt(728,y+47,b,{a:'start',b:1,z:20})});
   $('seed').innerHTML=h})();
 
-$('cred').innerHTML='<span class="fill-s"></span>'+'<span class="fill-b"></span>'.repeat(26);
 
 // Attacker that targets accounts, from sim/results-targeted.md. Each row is accounts (stake), next-vote miss,
 // liveness and safety. Today and Hash Sortition round to the same values, so each is stored once.
