@@ -4,11 +4,11 @@ Estimates what recovery-pool reuse ([SPEC.md](../SPEC.md) section 5) does to Alg
 
 ```
 mise run poolbounds                          # tests, then the calculation (a few seconds)
-python3 sim/pool_bounds.py --attacker 0.19   # synthetic stake distributions
+python3 sim/pool_bounds.py --attacker 0.20   # synthetic stake distributions
 python3 sim/pool_bounds.py --stake file.csv  # uses the `stake` column of Online rows, or the last field if there is no header
 mise run poollevers                          # compare design changes on the mainnet snapshot (about 30 seconds)
 mise run poolsweep                           # vary the attacker stake for P = 3, depth 24 (about 30 seconds)
-mise run pooltargeted                        # compare with a VRF attacker that targets accounts by size (about 10 seconds)
+mise run pooltargeted                        # compare with a VRF attacker that targets accounts by size (about 40 seconds)
 python3 sim/pool_bounds.py --levers --stake file.csv   # the same for another stake file
 ```
 
@@ -35,9 +35,9 @@ Changes from the notebook:
 |---|---|---|
 | One round kept stuck | Control over message delivery | 5,082 |
 | One failed period per round (`P = 1` only) | Control over message delivery | 12,706 |
-| Withheld blocks | 19% of stake | 169 (`P = 3`), 892 (`P = 2`), 4,694 (`P = 1`) |
+| Withheld blocks | 20% of stake | 194 (`P = 3`), 971 (`P = 2`), 4,854 (`P = 1`) |
 
-Withheld blocks: the attacker holds the lowest proposal in 19% of periods. It sends the proposal vote but not the block, so nodes soft-vote it (`issueSoftVote` in `agreement/player.go`) but cannot cert-vote it, and the period fails.
+Withheld blocks: the attacker holds the lowest proposal in 20% of periods. It sends the proposal vote but not the block, so nodes soft-vote it (`issueSoftVote` in `agreement/player.go`) but cannot cert-vote it, and the period fails.
 
 ## Comparing design changes
 
@@ -47,7 +47,7 @@ Withheld blocks: the attacker holds the lowest proposal in 19% of periods. It se
 
 Large accounts are on almost every committee, so an attacker can target them under ECVRF too. `--targeted` accounts for that in two ways:
 
-1. Only accounts selected less than 99% of the time can become predictable. Moving the cutoff between 90% and 99.9999% changes A.1 at 19% attacker stake only between 2^-138 and 2^-137.
+1. Only accounts selected less than 99% of the time can become predictable. Moving the cutoff between 90% and 99.9999% changes A.1 at 20% attacker stake only between 2^-128 and 2^-127.
 2. The attacker takes over or silences `K` accounts per period. Under ECVRF it picks the largest. With slot reuse it also knows the exact votes of accounts whose slot repeated. This is a simulation, with importance sampling for the rare safety event.
 
 ## Limits

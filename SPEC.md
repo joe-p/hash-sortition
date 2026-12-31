@@ -220,7 +220,7 @@ A pool slot is consumed each time a period `p >= P` is entered. `DeadlineTimeout
 
 - **`P >= 2`.** Reaching the pool costs at least 4 s + 17 s within a round, and every further period costs 17 s. The tables in section 5.1 use one pool slot per 17 s, about 5,080 per day. This rate needs an adversary that controls message delivery.
 - **`P = 1`.** Period 1 is already in the pool. An adversary that makes period 0 fail and lets period 1 commit consumes one slot per round, roughly every 4 s + 2.8 s, about 12,700 per day.
-- **Withheld blocks (stake only).** An adversary with a fraction `a` of online stake holds the lowest proposal in about a fraction `a` of periods. It can send its proposal vote but withhold the block: nodes soft-vote the value (`issueSoftVote` in `agreement/player.go` does not wait for the payload) but cannot cert-vote it, so the period fails. This consumes `a^P / (1 - a)` pool slots per round. At `a = 0.19` and `R = 3M` that is about 704,000 slots over a key's life at `P = 1`, 134,000 at `P = 2` and 25,000 at `P = 3`.
+- **Withheld blocks (stake only).** An adversary with a fraction `a` of online stake holds the lowest proposal in about a fraction `a` of periods. It can send its proposal vote but withhold the block: nodes soft-vote the value (`issueSoftVote` in `agreement/player.go` does not wait for the payload) but cannot cert-vote it, so the period fails. This consumes `a^P / (1 - a)` pool slots per round. At `a = 0.20` and `R = 3M` that is about 750,000 slots over a key's life at `P = 1`, 150,000 at `P = 2` and 30,000 at `P = 3`.
 
 ### 5.1 Pool occupancy
 
@@ -263,24 +263,24 @@ A same-step pool repeat lets others predict an account's selection for that step
 - **Silence** the account. Honest votes are lost, which affects **liveness**. Quorums only get harder to reach, so the safety bounds do not change.
 - **Compromise** the account and its voting key. The account's stake moves to the adversary, which affects **safety** as well.
 
-[sim/](./sim/) combines the distribution of predictable stake with the committee-failure events of *Analyzing the Real-World Security of the Algorand Blockchain* ([ePrint 2023/1344](https://eprint.iacr.org/2023/1344)). The table uses a [mainnet snapshot](./sim/mainnet-stake-2026-12-30.csv) of online stake (sourced from <https://algotables.github.io/data/stake.csv>, 30 December 2026, 1,451 accounts, scaled to 81% honest) and an adversary with 19%. The middle columns are at the end of a key's life under sustained withheld blocks, or at the rotation point. B.1 and A.1 are failure probabilities; smaller is better.
+[sim/](./sim/) combines the distribution of predictable stake with the committee-failure events of *Analyzing the Real-World Security of the Algorand Blockchain* ([ePrint 2023/1344](https://eprint.iacr.org/2023/1344)). The table uses a [mainnet snapshot](./sim/mainnet-stake-2026-12-30.csv) of online stake (sourced from <https://algotables.github.io/data/stake.csv>, 30 December 2026, 1,451 accounts, scaled to 80% honest) and an adversary with 20%, the most that the specification's honest-stake assumption allows. The middle columns are at the end of a key's life under sustained withheld blocks, or at the rotation point. B.1 and A.1 are failure probabilities; smaller is better, and "no bound" means the formula cannot rule out failure.
 
 | Design (3M-round keys unless noted) | Pool used | Next votes miss quorum | Liveness, if silenced (B.1) | Safety, if compromised (A.1) | Stuck round: days to 10% misses |
 |---|---|---|---|---|---|
-| Nothing predictable | 0% | 0.04% | 2^-143 | 2^-138 | - |
-| `P = 2`, depth 23 | 5.6% | 45% | 2^-32 | 2^-33 | 10 |
-| `P = 2`, depth 23, rotate at 1% use | 1.0% | 2.9% | 2^-132 | 2^-58 | 10 |
-| `P = 2`, depth 23, 1.5M-round keys | 1.2% | 4.1% | 2^-128 | 2^-55 | 23 |
-| `P = 2`, depth 24 | 1.2% | 4.1% | 2^-128 | 2^-55 | 45 |
-| **`P = 3`, depth 24 (recommended)** | **0.3%** | **0.6%** | **2^-140** | **2^-71** | **32** |
-| `P = 3`, depth 25 | 0.1% | 0.2% | 2^-142 | 2^-83 | 103 |
-| Two pool slots per vote (`P = 2`, depth 23) | 5.6% | 3.4% | 2^-130 | 2^-56 | 37 |
-| 2x committees (`P = 2`, depth 23) | 5.6% | 46% | 2^-34 | 2^-37 | 11 |
-| 2x committees, 0.72 thresholds (`P = 2`, depth 23) | 5.6% | 4.8% | 2^-106 | 2^-23 | 32 |
+| Nothing predictable | 0% | 0.5% | 2^-135 | 2^-128 | - |
+| `P = 2`, depth 23 | 6.3% | 65% | no bound | 2^-30 | 6 |
+| `P = 2`, depth 23, rotate at 1% use | 1.0% | 7.2% | 2^-114 | 2^-56 | 6 |
+| `P = 2`, depth 23, 1.5M-round keys | 1.4% | 10.8% | 2^-104 | 2^-52 | 14 |
+| `P = 2`, depth 24 | 1.4% | 10.8% | 2^-104 | 2^-52 | 27 |
+| **`P = 3`, depth 24 (recommended)** | **0.4%** | **2.6%** | **2^-128** | **2^-67** | **20** |
+| `P = 3`, depth 25 | 0.1% | 1.1% | 2^-133 | 2^-78 | 63 |
+| Two pool slots per vote (`P = 2`, depth 23) | 6.3% | 10.7% | 2^-105 | 2^-52 | 29 |
+| 2x committees (`P = 2`, depth 23) | 6.3% | 68% | no bound | 2^-33 | 7 |
+| 2x committees, 0.72 thresholds (`P = 2`, depth 23) | 6.3% | 11.6% | 2^-72 | 2^-21 | 28 |
 
 - `P = 3` was chosen because it brings liveness close to the level with nothing predictable, for one constant changed, one more tree level (32 bytes) and twice the key generation of `P = 2`. `d_max` stays 26, so the limits of section 4.7 are unaffected.
 - A missed quorum is a delay and a retry, not a fork, and only affects periods `p >= P`.
-- **The table overstates the difference from ECVRF.** It treats large accounts as unpredictable until a slot repeats, but size already gives them away: at 19% attacker stake, the 51 largest accounts hold 81% of honest stake and are each on the `Soft` committee at least 99% of the time. An adversary that can silence or compromise accounts on demand can target them today. Counting only accounts below 99%, the recommended design gives 0.04% missed next votes, B.1 of 2^-143 and A.1 of 2^-138, the same as ECVRF. An adversary limited to the `K` best accounts per period also gains almost nothing from repeated slots: for `K = 5`, A.1 is about 2^-40 with either scheme (`mise run pooltargeted`).
+- **The table overstates the difference from ECVRF.** It treats large accounts as unpredictable until a slot repeats, but size already gives them away: at 20% attacker stake, the 51 largest accounts hold 81% of honest stake and are each on the `Soft` committee at least 99% of the time. An adversary that can silence or compromise accounts on demand can target them today. Counting only accounts below 99%, the recommended design gives 0.5% missed next votes, B.1 of 2^-135 and A.1 of 2^-128, the same as ECVRF. An adversary limited to the `K` best accounts per period also gains almost nothing from repeated slots: for `K = 5`, A.1 is about 2^-36 with either scheme (`mise run pooltargeted`).
 - Safety under compromise is not restored by any option in the table. It is driven by single large accounts repeating, and assumes the adversary takes over every predictable account between learning the seed and the vote.
 - These are estimates, not a proof. The cited analysis does not cover selections known in advance, and the table does not cover an adversary that searches for unusually bad periods. [sim/README.md](./sim/README.md) lists the assumptions.
 

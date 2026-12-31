@@ -287,6 +287,18 @@ def poisson(rng, lam):
 BUDGET_EVENTS = (("soft", True), ("next", False), ("soft", False), ("cert", False))  # (step, safety): two quorums, or a miss
 
 
+def poisson_cdf(lam, k):
+    """P(Poisson(lam) <= k), summing down from k until the terms stop mattering."""
+    if k < 0:
+        return 0.0
+    term = total = exp(log_pmf(lam, k)) if lam > 0 else 1.0
+    while k > 0 and lam > 0 and (k > lam or term > total * 1e-12):
+        term *= k / lam
+        total += term
+        k -= 1
+    return min(1.0, total)
+
+
 def budget(args):
     """An attacker that can take over or silence `k` accounts in a period, chosen
     just before they vote. Returns the probabilities of BUDGET_EVENTS.
@@ -294,7 +306,8 @@ def budget(args):
     It ranks an account by its expected votes, or by its exact votes if a repeated
     pool slot reveals them. used = 0 is today's VRF. Safety is a rare event, so it is
     estimated by importance sampling: every vote count is drawn from a Poisson with a
-    raised mean, and each sample is weighted by the likelihood ratio.
+    raised mean, and each sample is weighted by the likelihood ratio. For a miss, only
+    the revealed votes are sampled; the rest are summed exactly.
     """
     stakes, alpha, used, k, samples, seed = args
     rng = random.Random(seed)
@@ -315,8 +328,8 @@ def budget(args):
                 else:
                     hi = tilt
         log_norm = double * expm1(2 * tilt) + single * expm1(tilt)
-        acc = 0.0
-        for _ in range(samples):
+        acc, runs = 0.0, samples if safety or used else 1  # nothing to sample for a VRF miss
+        for _ in range(runs):
             # Exact votes of accounts whose slot repeated; the rest stay in bulk.
             known = {j: poisson(rng, lam[j] * exp(tilt * (2 if j < k else 1)))
                      for j, s in enumerate(show) if rng.random() < s}
@@ -328,20 +341,21 @@ def budget(args):
                 j += 1
             scores = sorted([(c, i) for i, c in known.items()] + [(lam[i], i) for i in hidden], reverse=True)
             chosen = {i for _, i in scores[:k]}
+            if not safety:
+                left = top + rest - sum(lam[i] for i in chosen | set(known))
+                acc += poisson_cdf(left, step.t - 1 - sum(c for i, c in known.items() if i not in chosen))
+                continue
             drawn = {i: poisson(rng, lam[i] * exp(tilt * (2 if i < k else 1)))
                      for i in chosen | set(range(k)) if i not in known}
             votes = {**known, **drawn}
             bulk = poisson(rng, max(0.0, rest - sum(lam[i] for i in votes if i >= k)) * exp(tilt))
             taken = sum(votes[i] for i in chosen)
             honest = bulk + sum(votes.values()) - taken
-            if safety:
-                own = poisson(rng, alpha * step.E * exp(2 * tilt))
-                if 2 * (own + taken) + honest >= 2 * step.t:
-                    score = 2 * own + bulk + sum(c * (2 if i < k else 1) for i, c in votes.items())
-                    acc += exp(log_norm - tilt * score)
-            else:
-                acc += honest < step.t
-        out.append(acc / samples)
+            own = poisson(rng, alpha * step.E * exp(2 * tilt))
+            if 2 * (own + taken) + honest >= 2 * step.t:
+                score = 2 * own + bulk + sum(c * (2 if i < k else 1) for i, c in votes.items())
+                acc += exp(log_norm - tilt * score)
+        out.append(acc / runs)
     return tuple(out)
 
 
@@ -351,10 +365,10 @@ def targeted(raw, pool):
     total, steps = sum(raw), (TODAY["soft"], TODAY["cert"], TODAY["next"])
     stakes = {a: tuple(sorted((x / total * (1 - a) for x in raw), reverse=True)) for a in SWEEP}
     used = {a: attacks(a, v.p, v.rounds)[-1][2] / v.pool for a in SWEEP}
-    print(f"Accounts selected at least {ALWAYS:.0%} of the time, at 19% attacker stake:\n")
+    print(f"Accounts selected at least {ALWAYS:.0%} of the time, at 20% attacker stake:\n")
     for name in ("next", "soft", "cert"):
-        big = len(stakes[.19]) - len(unpredictable_by_size(stakes[.19], TODAY[name]))
-        print(f"- {name}: {big} accounts with {sum(stakes[.19][:big]) / .81:.0%} of honest stake")
+        big = len(stakes[.20]) - len(unpredictable_by_size(stakes[.20], TODAY[name]))
+        print(f"- {name}: {big} accounts with {sum(stakes[.20][:big]) / .80:.0%} of honest stake")
     print("\nOnly accounts that size does not give away can become predictable:\n")
     print("| Attacker stake | Next misses, VRF | Next misses | B.1, VRF | B.1, if silenced | A.1, VRF | A.1, if compromised |")
     print("|---|---|---|---|---|---|---|")
@@ -362,7 +376,7 @@ def targeted(raw, pool):
     for i, a in enumerate(SWEEP):
         y, x = rows[2 * i:2 * i + 2]
         print(f"| {a:.0%} | {y['miss']:.2g} | {x['miss']:.2g} | {min(0, y['B1']):.0f} | {min(0, x['B1']):.0f} | {y['A1']:.0f} | {x['A1']:.0f} |")
-    for a in (.19, .20):
+    for a in (.05, .10, .15, .20):
         budget_table(stakes[a], a, used[a], pool)
 
 
@@ -450,7 +464,7 @@ USED = [0, .0005, .001, .002, .004, .007, .012, .02, .03, .045, .06, .08, .12, .
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("-a", "--attacker", type=float, default=0.19, help="attacker share of online stake")
+    ap.add_argument("-a", "--attacker", type=float, default=0.20, help="attacker share of online stake")
     ap.add_argument("-s", "--stake", help="CSV of honest stakes; see read_stakes")
     ap.add_argument("-l", "--levers", action="store_true", help="compare design changes instead")
     ap.add_argument("-w", "--sweep", action="store_true", help="vary the attacker stake for the recommended design instead")

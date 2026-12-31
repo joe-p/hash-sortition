@@ -46,6 +46,7 @@ svg text{font-family:inherit;font-size:17px;fill:var(--ink)}
 svg text.m{fill:var(--mute)} svg text.mono{font-family:var(--mono);font-size:16px}
 .pick{display:flex;flex-wrap:wrap;gap:8px}
 .pick button,#nav button{font:inherit;font-size:17px;color:var(--ink);background:var(--paper);border:1px solid #8d93a3;border-radius:5px;padding:6px 12px;cursor:pointer}
+.pick.mini button{font-size:15px;line-height:1.2;padding:3px 10px}
 .pick button:hover,#nav button:hover{background:var(--wash)}
 .pick button[aria-pressed=true]{background:var(--secret);border-color:var(--secret);color:#fff}
 button:focus-visible{outline:3px solid var(--secret);outline-offset:2px}
@@ -231,19 +232,16 @@ button:focus-visible{outline:3px solid var(--secret);outline-offset:2px}
       </table>
     </div>
     <div>
-      <h3 style="font-size:19px;margin-bottom:4px">Attacker with 20% of stake also attacks its best targets each period</h3>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+        <h3 style="font-size:19px;margin:0">Attacker with <span id="tgtstake"></span> of stake also attacks its best targets each period</h3>
+        <div class="pick mini" id="tgtpick" role="group" aria-label="Choose the attacker stake"></div>
+      </div>
       <table class="dense sweep">
         <thead>
           <tr class="grp"><th></th><th colspan="2">One next vote misses quorum</th><th colspan="2">Liveness failure</th><th colspan="2">Safety failure</th></tr>
           <tr><th>Accounts (stake)</th><th>Today</th><th>Hash Sortition</th><th>Today</th><th>Hash Sortition</th><th>Today</th><th>Hash Sortition</th></tr>
         </thead>
-        <tbody>
-          <tr><td>1 (3.2%)</td><td>50%</td><td>50%</td><td>2⁻⁴⁵</td><td>2⁻⁴⁵</td><td>2⁻¹⁰⁰</td><td>2⁻¹⁰⁰</td></tr>
-          <tr><td>2 (6.1%)</td><td>99%</td><td>99%</td><td>no bound</td><td>no bound</td><td>2⁻⁷⁸</td><td>2⁻⁷⁸</td></tr>
-          <tr><td>3 (8.9%)</td><td>&gt;99.9%</td><td>&gt;99.9%</td><td>no bound</td><td>no bound</td><td>2⁻⁶¹</td><td>2⁻⁶¹</td></tr>
-          <tr><td>5 (13.9%)</td><td>&gt;99.9%</td><td>&gt;99.9%</td><td>no bound</td><td>no bound</td><td>2⁻³⁶</td><td>2⁻³⁶</td></tr>
-          <tr><td>10 (23.7%)</td><td>&gt;99.9%</td><td>&gt;99.9%</td><td>no bound</td><td>no bound</td><td>2⁻⁹</td><td>2⁻⁹</td></tr>
-        </tbody>
+        <tbody id="tgt"></tbody>
       </table>
     </div>
     <p class="mute" style="font-size:15px">Attacked accounts are silenced (quorum, liveness) or taken over (safety). Liveness failure means 60 periods in a row fail, as in ePrint 2023/1344. The top table does not attack accounts selected over 99% of the time, since their size already gives them away. Highlighted: attacker stake used in that paper’s notebook. Hash Sortition is measured at the end of a 3M-round key’s life, with blocks withheld throughout. <a href="https://algotables.github.io/data/stake.csv" style="color:inherit">Mainnet stake</a>. Estimates, not a proof.</p>
@@ -400,6 +398,22 @@ slot(2);
   $('seed').innerHTML=h})();
 
 $('cred').innerHTML='<span class="fill-s"></span>'+'<span class="fill-b"></span>'.repeat(26);
+
+// Attacker that targets accounts, from sim/results-targeted.md. Each row is accounts (stake), next-vote miss,
+// liveness and safety. Today and Hash Sortition round to the same values, so each is stored once.
+const T={
+  5:[['1 (3.8%)','<0.1%',259,280],['2 (7.2%)','<0.1%',259,223],['3 (10.5%)','<0.1%',259,178],['5 (16.5%)','8.5%',179,114],['10 (28.2%)','>99.9%',0,39]],
+  10:[['1 (3.6%)','<0.1%',199,203],['2 (6.8%)','<0.1%',199,162],['3 (10.0%)','0.5%',192,129],['5 (15.7%)','98%',0,81],['10 (26.7%)','>99.9%',0,26]],
+  15:[['1 (3.4%)','<0.1%',164,144],['2 (6.5%)','7.7%',131,114],['3 (9.4%)','83%',4,90],['5 (14.8%)','>99.9%',0,56],['10 (25.2%)','>99.9%',0,16]],
+  20:[['1 (3.2%)','49%',45,100],['2 (6.1%)','99%',0,78],['3 (8.9%)','>99.9%',0,61],['5 (13.9%)','>99.9%',0,36],['10 (23.7%)','>99.9%',0,9]]};
+const pow=n=>n?'2⁻'+[...String(n)].map(d=>'⁰¹²³⁴⁵⁶⁷⁸⁹'[d]).join(''):'no bound';
+function target(a){
+  $('tgtstake').textContent=a+'%';
+  $('tgt').innerHTML=T[a].map(([k,miss,live,safe])=>`<tr><td>${k}</td>`+[miss.replace('<','&lt;'),pow(live),pow(safe)].map(v=>`<td>${v}</td>`.repeat(2)).join('')+'</tr>').join('');
+  [...$('tgtpick').children].forEach(b=>b.setAttribute('aria-pressed',b.textContent===a+'%'));
+}
+Object.keys(T).forEach(a=>{const b=document.createElement('button');b.textContent=a+'%';b.onclick=()=>target(a);$('tgtpick').append(b)});
+target(15);
 
 const slides=[...document.querySelectorAll('.slide')];let cur=0;
 function show(n,push=true){cur=Math.max(0,Math.min(slides.length-1,n));slides.forEach((s,i)=>s.classList.toggle('on',i===cur));

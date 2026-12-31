@@ -32,7 +32,7 @@ class PredictableStake(unittest.TestCase):
         """Replay slot picks and reveals for a small pool, and compare."""
         rng = random.Random(1)
         raw = [1 / i for i in range(1, 61)]
-        stakes = [x / sum(raw) * .81 for x in raw]
+        stakes = [x / sum(raw) * .80 for x in raw]
         step, pool, n, trials = TODAY["cert"], 200, 40, 3000
         q = [1 - exp(-step.E * w) for w in stakes]
         got = []
@@ -68,7 +68,7 @@ class PredictableStake(unittest.TestCase):
 
 
 class Budget(unittest.TestCase):
-    STAKES = tuple(sorted((x / sum(1 / i for i in range(1, 201)) * .81 for x in (1 / i for i in range(1, 201))), reverse=True))
+    STAKES = tuple(sorted((x / sum(1 / i for i in range(1, 201)) * .80 for x in (1 / i for i in range(1, 201))), reverse=True))
 
     def test_poisson(self):
         rng = random.Random(3)
@@ -82,15 +82,15 @@ class Budget(unittest.TestCase):
         """Without slot reuse, taking the k largest just moves their stake."""
         for k in (0, 1, 2):
             top = sum(self.STAKES[:k])
-            a1, miss, soft, cert = budget((self.STAKES, .19, 0, k, 6000, 1))
-            self.assertAlmostEqual(log2(log(a1)), log2(log_double_soft(TODAY["soft"], .19 + top)), delta=.3)
+            a1, miss, soft, cert = budget((self.STAKES, .20, 0, k, 6000, 1))
+            self.assertAlmostEqual(log2(log(a1)), log2(log_double_soft(TODAY["soft"], .20 + top)), delta=.3)
             for name, got in (("next", miss), ("soft", soft), ("cert", cert)):
-                self.assertAlmostEqual(got, miss_prob(TODAY[name], .81 - top), delta=.02)
+                self.assertAlmostEqual(got, miss_prob(TODAY[name], .80 - top), delta=1e-9)
 
     def test_more_knowledge_helps_the_attacker(self):
         """Among equal accounts size says nothing, so revealed votes must help."""
-        equal = (.81 / 300,) * 300
-        blind, informed = (budget((equal, .19, used, 20, 3000, 1)) for used in (0, 1.0))
+        equal = (.80 / 300,) * 300
+        blind, informed = (budget((equal, .20, used, 10, 3000, 1)) for used in (0, 1.0))
         self.assertGreater(log2(log(informed[0])), log2(log(blind[0])) + 2)
         self.assertGreater(informed[1], blind[1] + .05)
 

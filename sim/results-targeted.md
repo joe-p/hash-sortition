@@ -2,7 +2,7 @@ P=3, depth 24, 3M-round keys. Bounds are log2 of a failure probability; 0 means 
 
 ## mainnet-stake-2026-12-30.csv
 
-Accounts selected at least 99% of the time, at 19% attacker stake:
+Accounts selected at least 99% of the time, at 20% attacker stake:
 
 - next: 67 accounts with 83% of honest stake
 - soft: 51 accounts with 81% of honest stake
@@ -23,24 +23,46 @@ Only accounts that size does not give away can become predictable:
 | 23% | 0.42 | 0.44 | -51 | -49 | -101 | -101 |
 | 25% | 0.92 | 0.93 | 0 | 0 | -86 | -85 |
 
-The attacker picks K accounts per period, by size or by revealed votes (19% attacker stake):
+The attacker picks K accounts per period, by size or by revealed votes (5% attacker stake):
 
 | K | Stake of the K largest | A.1, VRF | A.1 | Next misses, VRF | Next misses | B.1, VRF | B.1 |
 |---|---|---|---|---|---|---|---|
-| 0 | 0.0% | -138.2 | -138.2 | 0.03% | 0.04% | -143 | -143 |
-| 1 | 3.3% | -107.4 | -107.4 | 21.24% | 22.04% | -89 | -89 |
-| 2 | 6.2% | -84.7 | -84.7 | 93.88% | 94.13% | 0 | 0 |
-| 3 | 9.0% | -66.1 | -66.2 | 100.00% | 99.98% | 0 | 0 |
-| 5 | 14.1% | -39.6 | -39.6 | 100.00% | 100.00% | 0 | 0 |
-| 10 | 24.0% | -9.9 | -9.8 | 100.00% | 100.00% | 0 | 0 |
+| 0 | 0.0% | -360.4 | -360.5 | 0.00% | 0.00% | -259 | -259 |
+| 1 | 3.8% | -280.3 | -280.2 | 0.00% | 0.00% | -259 | -259 |
+| 2 | 7.2% | -223.3 | -223.4 | 0.00% | 0.00% | -259 | -259 |
+| 3 | 10.5% | -177.9 | -177.9 | 0.00% | 0.00% | -259 | -259 |
+| 5 | 16.5% | -113.9 | -113.9 | 8.48% | 8.48% | -179 | -179 |
+| 10 | 28.2% | -39.1 | -39.1 | 100.00% | 100.00% | 0 | 0 |
+
+The attacker picks K accounts per period, by size or by revealed votes (10% attacker stake):
+
+| K | Stake of the K largest | A.1, VRF | A.1 | Next misses, VRF | Next misses | B.1, VRF | B.1 |
+|---|---|---|---|---|---|---|---|
+| 0 | 0.0% | -259.4 | -259.3 | 0.00% | 0.00% | -199 | -199 |
+| 1 | 3.6% | -202.8 | -202.9 | 0.00% | 0.00% | -199 | -199 |
+| 2 | 6.8% | -161.8 | -161.8 | 0.00% | 0.00% | -199 | -199 |
+| 3 | 10.0% | -128.6 | -128.6 | 0.45% | 0.45% | -192 | -192 |
+| 5 | 15.7% | -81.2 | -81.2 | 97.56% | 97.56% | 0 | 0 |
+| 10 | 26.7% | -25.8 | -25.8 | 100.00% | 100.00% | 0 | 0 |
+
+The attacker picks K accounts per period, by size or by revealed votes (15% attacker stake):
+
+| K | Stake of the K largest | A.1, VRF | A.1 | Next misses, VRF | Next misses | B.1, VRF | B.1 |
+|---|---|---|---|---|---|---|---|
+| 0 | 0.0% | -184.5 | -184.5 | 0.00% | 0.00% | -164 | -164 |
+| 1 | 3.4% | -144.3 | -144.1 | 0.01% | 0.01% | -164 | -164 |
+| 2 | 6.5% | -114.4 | -114.5 | 7.72% | 7.73% | -131 | -131 |
+| 3 | 9.4% | -90.4 | -90.4 | 82.67% | 82.68% | -4 | -4 |
+| 5 | 14.8% | -55.6 | -55.6 | 100.00% | 100.00% | 0 | 0 |
+| 10 | 25.2% | -15.8 | -15.8 | 100.00% | 100.00% | 0 | 0 |
 
 The attacker picks K accounts per period, by size or by revealed votes (20% attacker stake):
 
 | K | Stake of the K largest | A.1, VRF | A.1 | Next misses, VRF | Next misses | B.1, VRF | B.1 |
 |---|---|---|---|---|---|---|---|
 | 0 | 0.0% | -128.2 | -128.3 | 0.49% | 0.49% | -135 | -135 |
-| 1 | 3.2% | -99.5 | -99.5 | 49.77% | 49.76% | -45 | -45 |
-| 2 | 6.1% | -78.2 | -78.2 | 99.06% | 98.87% | 0 | 0 |
+| 1 | 3.2% | -99.5 | -99.5 | 49.45% | 49.46% | -45 | -45 |
+| 2 | 6.1% | -78.2 | -78.2 | 98.99% | 98.99% | 0 | 0 |
 | 3 | 8.9% | -60.8 | -60.9 | 100.00% | 100.00% | 0 | 0 |
 | 5 | 13.9% | -36.1 | -36.1 | 100.00% | 100.00% | 0 | 0 |
 | 10 | 23.7% | -8.6 | -8.6 | 100.00% | 100.00% | 0 | 0 |
