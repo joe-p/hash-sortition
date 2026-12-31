@@ -27,3 +27,8 @@ run = ["python3 -m unittest -q", "python3 pool_bounds.py"]
 description = "Compare recovery-pool design changes on the mainnet stake snapshot"
 dir = "sim"
 run = "python3 pool_bounds.py --levers --stake mainnet-stake-2026-12-30.csv"
+
+[tasks.poolsweep]
+description = "Vary the attacker stake for the recommended design on the mainnet stake snapshot"
+dir = "sim"
+run = "python3 pool_bounds.py --sweep --stake mainnet-stake-2026-12-30.csv"

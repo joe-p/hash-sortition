@@ -34,7 +34,7 @@ code,.mono{font-family:var(--mono);font-size:.88em}
 table{border-collapse:collapse;width:100%}
 th{text-align:left;font-weight:650;border-bottom:2px solid var(--ink);padding:8px 16px 8px 0;vertical-align:bottom}
 td{border-bottom:1px solid var(--line);padding:9px 16px 9px 0;vertical-align:top}
-.dense th,.dense td{font-size:16px;line-height:1.2;padding-top:6px;padding-bottom:6px;white-space:nowrap}.pickrow td{background:var(--secret-wash);font-weight:650}.tight p{font-size:18px;line-height:1.35;margin:0}
+.dense th,.dense td{font-size:16px;line-height:1.2;padding-top:6px;padding-bottom:6px;white-space:nowrap}.sweep .grp th{border-bottom:0;text-align:right;padding-bottom:0}.sweep td:nth-child(even),.sweep tr:last-child th:nth-child(even){color:var(--mute)}.tight p{font-size:18px;line-height:1.35;margin:0}
 .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 th:last-child,td:last-child{padding-right:0}
 pre{font-family:var(--mono);font-size:19px;line-height:1.62;background:var(--wash);padding:22px 26px;border-radius:6px;white-space:pre}
@@ -187,30 +187,32 @@ button:focus-visible,.hit:focus-visible{outline:3px solid var(--secret);outline-
 </section>
 
 <section class="slide">
-  <h2>Predictable stake mostly threatens liveness</h2>
+  <h2>Liveness and safety by attacker stake</h2>
   <div class="body" style="gap:16px">
     <div>
-      <table class="dense">
-        <thead><tr><th>Design</th><th class="num">Next votes<br>miss quorum</th><th class="num">Liveness failure,<br>if silenced</th><th class="num">Safety failure,<br>if compromised</th><th class="num">Stuck round: days<br>to 10% misses</th><th>Cost</th></tr></thead>
+      <table class="dense sweep">
+        <thead>
+          <tr class="grp"><th></th><th colspan="2">Next votes miss quorum</th><th colspan="2">Liveness failure,<br>if silenced</th><th colspan="2">Safety failure,<br>if compromised</th></tr>
+          <tr><th class="num">Attacker stake</th><th class="num">Today</th><th class="num">P = 3</th><th class="num">Today</th><th class="num">P = 3</th><th class="num">Today</th><th class="num">P = 3</th></tr>
+        </thead>
         <tbody>
-          <tr><td>Nothing predictable</td><td class="num">0.04%</td><td class="num">2⁻¹⁴³</td><td class="num">2⁻¹³⁸</td><td class="num">–</td><td>Ideal case</td></tr>
-          <tr><td>P = 2, depth 23 (earlier draft)</td><td class="num">45%</td><td class="num">2⁻³²</td><td class="num">2⁻³³</td><td class="num">10</td><td>Baseline</td></tr>
-          <tr><td>Rotate keys at 1% pool use</td><td class="num">2.9%</td><td class="num">2⁻¹³²</td><td class="num">2⁻⁵⁸</td><td class="num">10</td><td>New key every 27 days</td></tr>
-          <tr><td>1.5M-round keys</td><td class="num">4.1%</td><td class="num">2⁻¹²⁸</td><td class="num">2⁻⁵⁵</td><td class="num">23</td><td>Register twice as often</td></tr>
-          <tr><td>P = 2, depth 24</td><td class="num">4.1%</td><td class="num">2⁻¹²⁸</td><td class="num">2⁻⁵⁵</td><td class="num">45</td><td>+32 bytes, 2× keygen</td></tr>
-          <tr class="pickrow"><td>P = 3, depth 24 (chosen)</td><td class="num">0.6%</td><td class="num">2⁻¹⁴⁰</td><td class="num">2⁻⁷¹</td><td class="num">32</td><td>+32 bytes, 2× keygen</td></tr>
-          <tr><td>P = 3, depth 25</td><td class="num">0.2%</td><td class="num">2⁻¹⁴²</td><td class="num">2⁻⁸³</td><td class="num">103</td><td>+64 bytes, 4× keygen</td></tr>
-          <tr><td>Two pool slots per vote</td><td class="num">3.4%</td><td class="num">2⁻¹³⁰</td><td class="num">2⁻⁵⁶</td><td class="num">37</td><td>Bundles up to 12 MiB</td></tr>
-          <tr><td>2× committees</td><td class="num">46%</td><td class="num">2⁻³⁴</td><td class="num">2⁻³⁷</td><td class="num">11</td><td>Bundles up to 16 MiB</td></tr>
-          <tr><td>2× committees, 0.72 thresholds</td><td class="num">4.8%</td><td class="num">2⁻¹⁰⁶</td><td class="num">2⁻²³</td><td class="num">32</td><td>16 MiB bundles, less safe</td></tr>
+          <tr><td class="num">10%</td><td class="num">&lt;0.001%</td><td class="num">&lt;0.001%</td><td class="num">2⁻¹⁹⁹</td><td class="num">2⁻¹⁹⁹</td><td class="num">2⁻²⁵⁹</td><td class="num">2⁻¹²²</td></tr>
+          <tr><td class="num">15%</td><td class="num">&lt;0.001%</td><td class="num">&lt;0.001%</td><td class="num">2⁻¹⁶⁴</td><td class="num">2⁻¹⁶⁴</td><td class="num">2⁻¹⁸⁴</td><td class="num">2⁻⁹¹</td></tr>
+          <tr><td class="num">17%</td><td class="num">&lt;0.001%</td><td class="num">0.02%</td><td class="num">2⁻¹⁵³</td><td class="num">2⁻¹⁵³</td><td class="num">2⁻¹⁶⁰</td><td class="num">2⁻⁸¹</td></tr>
+          <tr><td class="num">19%</td><td class="num">0.04%</td><td class="num">0.6%</td><td class="num">2⁻¹⁴³</td><td class="num">2⁻¹⁴⁰</td><td class="num">2⁻¹³⁸</td><td class="num">2⁻⁷¹</td></tr>
+          <tr><td class="num">20%</td><td class="num">0.5%</td><td class="num">2.6%</td><td class="num">2⁻¹³⁵</td><td class="num">2⁻¹²⁸</td><td class="num">2⁻¹²⁸</td><td class="num">2⁻⁶⁷</td></tr>
+          <tr><td class="num">21%</td><td class="num">3.6%</td><td class="num">9.1%</td><td class="num">2⁻¹²⁰</td><td class="num">2⁻¹⁰⁶</td><td class="num">2⁻¹¹⁹</td><td class="num">2⁻⁶³</td></tr>
+          <tr><td class="num">22%</td><td class="num">16%</td><td class="num">26%</td><td class="num">2⁻⁹¹</td><td class="num">2⁻⁷¹</td><td class="num">2⁻¹¹⁰</td><td class="num">2⁻⁵⁸</td></tr>
+          <tr><td class="num">23%</td><td class="num">42%</td><td class="num">53%</td><td class="num">2⁻⁵¹</td><td class="num">2⁻³¹</td><td class="num">2⁻¹⁰¹</td><td class="num">2⁻⁵⁴</td></tr>
+          <tr><td class="num">25%</td><td class="num">92%</td><td class="num">95%</td><td class="num">no bound</td><td class="num">no bound</td><td class="num">2⁻⁸⁶</td><td class="num">2⁻⁴⁷</td></tr>
         </tbody>
       </table>
     </div>
     <div class="cols c2 tight">
-      <p><b>Liveness: silence the predictable accounts.</b> Honest votes go missing, so recovery is delayed and retried. No forks. With P = 3, the attacker must lead three periods in a row to reach the pool, so little is exposed.</p>
-      <p><b>Safety: take over the predictable accounts.</b> They can then vote for both sides. This needs a break-in between seed and vote, and no option fully removes it.</p>
+      <p><b>Liveness: silence the predictable accounts.</b> Recovery is delayed and retried, with no forks. Above about 21%, votes often fall short even today, because too little honest stake is left.</p>
+      <p><b>Safety: take over the predictable accounts.</b> They can then vote for both sides. This needs a break-in between seed and vote. If accounts are only silenced, safety stays at today’s level.</p>
     </div>
-    <p class="mute" style="font-size:15px">Mainnet stake from <a href="https://algotables.github.io/data/stake.csv" style="color:inherit">algotables.github.io</a>; a 19% attacker withholds its blocks for the key’s whole life. Smaller is better. Other rows modify P = 2, depth 23. Estimates, not a proof.</p>
+    <p class="mute" style="font-size:15px">Design: P = 3, depth 24, 3M-round keys. “Today” means nothing is predictable, as with the VRF. Values are for pool periods at the end of a key’s life, after the attacker withholds its blocks throughout. Mainnet stake from <a href="https://algotables.github.io/data/stake.csv" style="color:inherit">algotables.github.io</a>. Estimates, not a proof.</p>
   </div>
 </section>
 

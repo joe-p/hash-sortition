@@ -257,6 +257,27 @@ def compare(stakes, alpha, pool):
         print(f"| {v.name} | {v.vote_bytes(2)} B | {v.vote_bytes(6, v.slots):,} B | {v.bundle_mib():.1f} MiB | {2 ** (v.depth - 23)}x | {v.rounds * 2.8 / DAY:.0f} | {min(limit, v.rotate * v.pool) / rate:.0f} |")
 
 
+SWEEP = (.05, .10, .15, .17, .19, .20, .21, .22, .23, .25)
+
+
+def sweep(raw, pool):
+    """The recommended design under different attacker stakes."""
+    v = next(x for x in LEVERS if x.p == 3 and x.depth == 24)
+    total, steps = sum(raw), (TODAY["soft"], TODAY["cert"], TODAY["next"])
+    stakes = {a: tuple(sorted((x / total * (1 - a) for x in raw), reverse=True)) for a in SWEEP}
+    used = {a: attacks(a, v.p, v.rounds)[-1][2] / v.pool for a in SWEEP}
+    full = list(pool.map(evaluate, [(stakes[a], a, u, 1, *steps) for a in SWEEP for u in (0, used[a])]))
+    curve = list(pool.map(next_miss, [(stakes[a], a, u, 1, TODAY["next"]) for a in SWEEP for u in USED]))
+    print("| Attacker stake | Pool used | Next misses, nothing predictable | Next misses | B.1, nothing predictable | B.1, if silenced | A.1, nothing predictable | A.1, if compromised | Stuck round: days to 10% misses |")
+    print("|---|---|---|---|---|---|---|---|---|")
+    for i, a in enumerate(SWEEP):
+        fresh, x = full[2 * i:2 * i + 2]
+        rows = [{"used": u, "miss": m} for u, m in zip(USED, curve[i * len(USED):])]
+        u = crossing(rows, "miss", .1)
+        days = "-" if u is None else f"{u * v.pool * 17 / DAY:.0f}"
+        print(f"| {a:.0%} | {used[a]:.3%} | {fresh['miss']:.2g} | {x['miss']:.2g} | {min(0, fresh['B1']):.0f} | {min(0, x['B1']):.0f} | {fresh['A1']:.0f} | {x['A1']:.0f} | {days} |")
+
+
 def crossing(rows, key, level):
     """Pool use at which rows[key] first reaches level, by interpolation."""
     for a, b in zip(rows, rows[1:]):
@@ -307,14 +328,19 @@ def main():
     ap.add_argument("-a", "--attacker", type=float, default=0.19, help="attacker share of online stake")
     ap.add_argument("-s", "--stake", help="CSV of honest stakes; see read_stakes")
     ap.add_argument("-l", "--levers", action="store_true", help="compare design changes instead")
+    ap.add_argument("-w", "--sweep", action="store_true", help="vary the attacker stake for the recommended design instead")
     o = ap.parse_args()
     if not 0 < o.attacker < 0.5:
         ap.error("attacker must be between 0 and 0.5")
     alpha = o.attacker
     groups = {o.stake: read_stakes(o.stake)} if o.stake else synthetic()
-    print(f"Attacker {alpha:.1%}. Bounds are log2 of a failure probability; 0 means no useful bound.")
+    print(f"{'P=3, depth 24, 3M-round keys' if o.sweep else f'Attacker {alpha:.1%}'}. Bounds are log2 of a failure probability; 0 means no useful bound.")
     with ProcessPoolExecutor() as pool:
         for name, raw in groups.items():
+            if o.sweep:
+                print(f"\n## {name}\n")
+                sweep(raw, pool)
+                continue
             total = sum(raw)
             stakes = tuple(sorted((x / total * (1 - alpha) for x in raw), reverse=True))
             if o.levers:

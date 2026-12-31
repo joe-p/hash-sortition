@@ -7,10 +7,11 @@ mise run poolbounds                          # tests, then the calculation (a fe
 python3 sim/pool_bounds.py --attacker 0.19   # synthetic stake distributions
 python3 sim/pool_bounds.py --stake file.csv  # uses the `stake` column of Online rows, or the last field if there is no header
 mise run poollevers                          # compare design changes on the mainnet snapshot (about 30 seconds)
+mise run poolsweep                           # vary the attacker stake for P = 3, depth 24 (about 30 seconds)
 python3 sim/pool_bounds.py --levers --stake file.csv   # the same for another stake file
 ```
 
-Needs only Python 3. `results.md` is the default output (synthetic stake). `results-mainnet.md` is the output of `mise run poollevers`, and the source of the table in SPEC.md section 5.2.
+Needs only Python 3. `results.md` is the default output (synthetic stake). `results-mainnet.md` is the output of `mise run poollevers`, and the source of the table in SPEC.md section 5.2. `results-attacker.md` is the output of `mise run poolsweep`, and the source of the table in the slides.
 
 `mainnet-stake-2026-12-30.csv` is a snapshot of mainnet accounts with online stake (1,451 Online rows), sourced from <https://algotables.github.io/data/stake.csv>. The script uses its `stake` and `status` columns and treats every online account as honest.
 
