@@ -12,7 +12,7 @@ No elliptic-curve arithmetic, lattice assumptions, or zero-knowledge proofs are 
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | **ECVRF** (RFC 9381, Ed25519) | No (DL/CDH) | Stateless | 32 B | 80 B (+64 B out) | < 1 ms | < 1 ms | Classical UC-secure (ROM); unbiasable under malicious keys |
 | **LB-VRF** (FC 2021) | Yes (MSIS/MLWE) | Few-time (key rotation) | ~3.3 KB | ~4.9–5 KB (+84 B out) | ~3 ms | ~1 ms | Standalone game-based (ROM); no quantum composability proof |
-| **LaV** (CRYPTO 2023) | Yes (MSIS/MLWR) | Stateless | ~8.81 KB | ~10.27 KB | — | — | Standalone game-based (ROM); computational uniqueness (~128-bit) |
+| **LaV** (CRYPTO 2023) | Yes (MSIS/MLWR) | Stateless | ~5.81 KB | ~10.27 KB | — | — | Standalone game-based (ROM); computational uniqueness (~128-bit) |
 | **BMR26 Baseline** (ZKB++ + Unruh, Cat. 1) | Yes (NTRU + Sym) | Stateless | 1,170 B | 150.8 MB | 6.46 s | 4.69 s | Proven composable (Quantum AC / QROM); unbiasable under malicious keys |
 | **BMR26 + VOLEitH** (FAEST v2, Cat. 1) | Conjectured | Stateless | 1,170 B | 2.7 MB | 0.74 s | 0.40 s | Classical ROM only; adaptive QROM soundness open |
 | **BMR26 Registered-Key** (ZKB++ / VOLEitH, Cat. 1) | Yes / Conjectured | Stateless (1× on-chain reg) | 1,170 B + `C` | 8.7 MB / 43 KB | 230 ms (ZKB++) | 136 ms (ZKB++) | Composable registry proof (and VOLEitH QROM proof) open |

@@ -35,6 +35,7 @@ table{border-collapse:collapse;width:100%}
 th{text-align:left;font-weight:650;border-bottom:2px solid var(--ink);padding:8px 16px 8px 0;vertical-align:bottom}
 td{border-bottom:1px solid var(--line);padding:9px 16px 9px 0;vertical-align:top}
 .dense th,.dense td{font-size:16px;line-height:1.2;padding-top:6px;padding-bottom:6px;white-space:nowrap}.sweep{table-layout:fixed}.dense.sweep th,.dense.sweep td{padding:5px 8px;text-align:center}.dense.sweep .grp th{border-bottom:0;padding-bottom:0}.sweep td:nth-child(even),.sweep tr:last-child th:nth-child(even){color:var(--mute)}.tight p{font-size:18px;line-height:1.35;margin:0}
+.cmp th,.cmp td{font-size:18px;line-height:1.35}.cmp th:first-child,.cmp td:first-child{padding-left:10px}.cmp td:last-child{padding-right:10px}
 .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 th:last-child,td:last-child{padding-right:0}
 pre{font-family:var(--mono);font-size:19px;line-height:1.62;background:var(--wash);padding:22px 26px;border-radius:6px;white-space:pre}
@@ -50,7 +51,7 @@ button:focus-visible{outline:3px solid var(--secret);outline-offset:2px}
 .big{font-size:44px;font-weight:700;letter-spacing:-.02em;line-height:1.1;font-variant-numeric:tabular-nums}
 .strip{display:flex;gap:3px;height:36px}
 .strip span{width:39px;border-radius:3px;flex:none}
-.fill-s{background:var(--secret)}.fill-b{background:var(--sib)}.fill-l{background:#8fd0cc}.fill-g{background:#8d93a3}
+.fill-s{background:var(--secret)}.fill-b{background:var(--sib)}.fill-g{background:#8d93a3}
 #nav{position:absolute;right:20px;bottom:14px;display:flex;gap:8px;align-items:center;z-index:5}
 #nav button{font-size:15px;padding:3px 10px}
 #count{font-size:15px;color:var(--mute);min-width:56px;text-align:center;font-variant-numeric:tabular-nums}
@@ -101,6 +102,46 @@ button:focus-visible{outline:3px solid var(--secret);outline-offset:2px}
       <div><h3>Checkable by anyone</h3><p>A Merkle path proves the secret was in the tree all along. The secret and its path are the <b>credential</b>.</p></div>
     </div>
     <p class="small mute">This is an “indexed VRF” (Esgin et al., AsiaCCS 2023). The work here is fitting it to Algorand’s rounds, periods and steps.</p>
+  </div>
+</section>
+
+<section class="slide">
+  <h2>The main cost is size: credentials grow from 80 to 864 bytes</h2>
+  <div class="body" style="gap:22px">
+    <div>
+      <p class="small" style="margin-bottom:6px"><b>ECVRF proof</b>, 80 bytes</p>
+      <div class="strip"><span class="fill-g" style="width:103px"></span></div>
+      <p class="small" style="margin:16px 0 6px"><b>Hash credential</b>, 864 bytes: <span class="kS">1 secret</span> and <span class="kB">26 sibling hashes</span> up to the root</p>
+      <div class="strip" id="cred"></div>
+    </div>
+    <table>
+      <thead><tr><th style="width:250px"></th><th style="width:220px">ECVRF today</th><th>Hash sortition, 3M-round key</th></tr></thead>
+      <tbody>
+        <tr><td>Quantum-resistant</td><td>No</td><td>Yes, for sortition only. Vote signatures are still Ed25519</td></tr>
+        <tr><td>Registered key</td><td>32 bytes</td><td>32 bytes</td></tr>
+        <tr><td>Key generation</td><td>One key pair</td><td>36 s on 8 arm64 cores, about 11 min on one Xeon core</td></tr>
+        <tr><td>Participant storage</td><td>Secret key</td><td>32-byte seed, plus an optional 1 MiB cache</td></tr>
+        <tr><td>Typical certificate</td><td>About 190 KB</td><td>About 580 KB, for roughly 500 voters</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="slide">
+  <h2>Hash sortition trades unlimited use for a much smaller proof</h2>
+  <div class="body" style="gap:20px">
+    <table class="cmp">
+      <thead><tr><th style="width:215px">Scheme</th><th>Built on</th><th>Quantum-resistant</th><th class="num">Public key</th><th class="num">Proof</th><th class="num">Verify</th><th style="width:330px">Catch</th></tr></thead>
+      <tbody>
+        <tr><td><b>ECVRF</b>, today</td><td>Elliptic curves</td><td>No</td><td class="num">32 B</td><td class="num">80 B</td><td class="num">&lt; 1 ms</td><td>Broken by a large quantum computer</td></tr>
+        <tr><td><b>LB-VRF</b>, 2021</td><td>Lattices</td><td>Yes</td><td class="num">3.32 KB</td><td class="num">4.94 KB</td><td class="num">1 ms</td><td>Each key is good for only a few outputs, or one at this size</td></tr>
+        <tr><td><b>LaV</b>, 2023</td><td>Lattices</td><td>Yes</td><td class="num">5.81 KB</td><td class="num">10.27 KB</td><td class="num">–</td><td>Unlimited use, but about 12 times our proof size</td></tr>
+        <tr><td><b>BMR26</b>, fully proven</td><td>NTRU and symmetric</td><td>Yes</td><td class="num">1.2 KB</td><td class="num">150.8 MB</td><td class="num">4.7 s</td><td>Strongest security proof, but far too large to gossip</td></tr>
+        <tr><td><b>BMR26</b>, smallest variant</td><td>NTRU and symmetric</td><td>Conjectured</td><td class="num">1.2 KB</td><td class="num">43 KB</td><td class="num">–</td><td>Needs an extra on-chain registration; its proof is still open</td></tr>
+        <tr style="background:var(--secret-wash)"><td><b>Hash sortition</b>, this work</td><td>Hashes only</td><td>Yes</td><td class="num">32 B</td><td class="num"><span class="kS">864 B</span></td><td class="num">&lt; 0.02 ms</td><td>Keys expire, and many failed periods can make some selections predictable</td></tr>
+      </tbody>
+    </table>
+    <p class="mute" style="font-size:15px">Hash sortition at depth 24, normal votes. Proof sizes leave out the separate VRF output. A dash means we have no figure. Timings come from different machines. LB-VRF: ePrint 2020/1222. LaV: ePrint 2022/141. BMR26 (Badertscher, Maram, Russell): ePrint 2026/3580. This work builds on the indexed VRF of Esgin et al., ePrint 2022/993.</p>
   </div>
 </section>
 
@@ -231,28 +272,6 @@ weight = sortition(out, stake)             <i>// same stake-weighted rule as tod
 </section>
 
 <section class="slide">
-  <h2>The main cost is size: credentials grow from 80 to 864 bytes</h2>
-  <div class="body" style="gap:22px">
-    <div>
-      <p class="small" style="margin-bottom:6px"><b>ECVRF proof</b>, 80 bytes</p>
-      <div class="strip"><span class="fill-g" style="width:103px"></span></div>
-      <p class="small" style="margin:16px 0 6px"><b>Hash credential</b>, 864 bytes: <span class="kS">1 secret</span>, <span class="kB">2 siblings inside the slot</span>, 24 siblings up to the root</p>
-      <div class="strip" id="cred"></div>
-    </div>
-    <table>
-      <thead><tr><th style="width:250px"></th><th style="width:220px">ECVRF today</th><th>Hash sortition, 3M-round key</th></tr></thead>
-      <tbody>
-        <tr><td>Quantum-resistant</td><td>No</td><td>Yes, for sortition only. Vote signatures are still Ed25519</td></tr>
-        <tr><td>Registered key</td><td>32 bytes</td><td>32 bytes</td></tr>
-        <tr><td>Key generation</td><td>One key pair</td><td>36 s on 8 arm64 cores, about 11 min on one Xeon core</td></tr>
-        <tr><td>Participant storage</td><td>Secret key</td><td>32-byte seed, plus an optional 1 MiB cache</td></tr>
-        <tr><td>Typical certificate</td><td>About 190 KB</td><td>About 580 KB, for roughly 500 voters</td></tr>
-      </tbody>
-    </table>
-  </div>
-</section>
-
-<section class="slide">
   <h2>What would change in go-algorand</h2>
   <div class="body">
     <div class="cols c2">
@@ -371,7 +390,7 @@ slot(2);
     h+=arrow(270,125,386,y+41)+rect(390,y+8,250,66,i===2?C.sw:C.w,i===2?C.s:C.line)+txt(515,y+47,a,{c:'mono'})+arrow(640,y+41,712,y+41)+txt(728,y+47,b,{a:'start',b:1,z:20})});
   $('seed').innerHTML=h})();
 
-$('cred').innerHTML='<span class="fill-s"></span>'+'<span class="fill-b"></span>'.repeat(2)+'<span class="fill-l"></span>'.repeat(24);
+$('cred').innerHTML='<span class="fill-s"></span>'+'<span class="fill-b"></span>'.repeat(26);
 
 const slides=[...document.querySelectorAll('.slide')];let cur=0;
 function show(n,push=true){cur=Math.max(0,Math.min(slides.length-1,n));slides.forEach((s,i)=>s.classList.toggle('on',i===cur));
