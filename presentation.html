@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hash-based sortition for Algorand</title>
+<style>
+:root{
+  --ink:#14161c; --mute:#565c6b; --line:#c9cdd8; --wash:#f1f3f7; --paper:#fff;
+  --secret:#2d2df1; --secret-wash:#e6e6ff;   /* the revealed secret */
+  --sib:#0b8783; --sib-wash:#d5f0ee;         /* sibling hashes sent along */
+  --pool:#a34a00; --pool-wash:#ffe9d2;       /* recovery pool */
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:#dfe2ea;color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;overflow:hidden}
+#stage{position:absolute;left:50%;top:50%;width:1280px;height:720px;transform-origin:0 0}
+.slide{position:absolute;inset:0;background:var(--paper);padding:52px 64px 56px;display:none;flex-direction:column}
+.slide.on{display:flex}
+h1{font-size:68px;line-height:1.05;letter-spacing:-.025em;font-weight:700;text-wrap:balance}
+h2{font-size:38px;line-height:1.15;letter-spacing:-.018em;font-weight:700;text-wrap:balance;margin-bottom:26px}
+h3{font-size:22px;line-height:1.3;font-weight:650;margin-bottom:8px}
+p,li,td,th{font-size:21px;line-height:1.42}
+p+p{margin-top:14px}
+ul{padding-left:22px} li+li{margin-top:10px}
+.mute{color:var(--mute)} .small{font-size:18px}
+code,.mono{font-family:var(--mono);font-size:.88em}
+.body{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;gap:28px}
+.cols{display:grid;gap:44px;align-items:start}
+.c2{grid-template-columns:1fr 1fr}.c3{grid-template-columns:repeat(3,1fr)}
+.fig{display:grid;grid-template-columns:1fr 316px;gap:36px;align-items:center}
+.kS{color:var(--secret);font-weight:650}.kB{color:var(--sib);font-weight:650}.kP{color:var(--pool);font-weight:650}
+table{border-collapse:collapse;width:100%}
+th{text-align:left;font-weight:650;border-bottom:2px solid var(--ink);padding:8px 16px 8px 0;vertical-align:bottom}
+td{border-bottom:1px solid var(--line);padding:9px 16px 9px 0;vertical-align:top}
+.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+th:last-child,td:last-child{padding-right:0}
+pre{font-family:var(--mono);font-size:19px;line-height:1.62;background:var(--wash);padding:22px 26px;border-radius:6px;white-space:pre}
+pre i{font-style:normal;color:var(--mute)}
+svg{display:block;width:100%;height:auto;overflow:visible}
+svg text{font-family:inherit;font-size:17px;fill:var(--ink)}
+svg text.m{fill:var(--mute)} svg text.mono{font-family:var(--mono);font-size:16px}
+.pick{display:flex;flex-wrap:wrap;gap:8px}
+.pick button,#nav button{font:inherit;font-size:17px;color:var(--ink);background:var(--paper);border:1px solid #8d93a3;border-radius:5px;padding:6px 12px;cursor:pointer}
+.pick button:hover,#nav button:hover{background:var(--wash)}
+.pick button[aria-pressed=true]{background:var(--secret);border-color:var(--secret);color:#fff}
+button:focus-visible,.hit:focus-visible{outline:3px solid var(--secret);outline-offset:2px}
+.hit{cursor:pointer}
+.big{font-size:44px;font-weight:700;letter-spacing:-.02em;line-height:1.1;font-variant-numeric:tabular-nums}
+.strip{display:flex;gap:3px;height:36px}
+.strip span{width:41px;border-radius:3px;flex:none}
+.fill-s{background:var(--secret)}.fill-b{background:var(--sib)}.fill-l{background:#8fd0cc}.fill-g{background:#8d93a3}
+#nav{position:absolute;right:20px;bottom:14px;display:flex;gap:8px;align-items:center;z-index:5}
+#nav button{font-size:15px;padding:3px 10px}
+#count{font-size:15px;color:var(--mute);min-width:56px;text-align:center;font-variant-numeric:tabular-nums}
+@media print{
+  @page{size:1280px 720px;margin:0}
+  html,body{height:auto;overflow:visible;background:none}
+  #stage{position:static;transform:none!important;height:auto}
+  .slide{display:flex;position:relative;inset:auto;width:1280px;height:720px;break-after:page;overflow:hidden}
+  .slide:last-of-type{break-after:auto}
+  #nav{display:none}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+</style>
+</head>
+<body>
+<main id="stage">
+
+<section class="slide">
+  <div class="body" style="gap:32px">
+    <h1>Hash-based sortition<br>for Algorand</h1>
+    <p style="font-size:28px;max-width:880px">Replacing the VRF with a Merkle tree of secrets that each account commits to in advance and reveals one at a time.</p>
+    <p class="mute">Design draft, not yet externally reviewed. Details in SPEC.md and SECURITY.md.</p>
+  </div>
+</section>
+
+<section class="slide">
+  <h2>Today, the VRF lets each account privately check whether it is on a committee</h2>
+  <div class="body">
+    <svg viewBox="0 0 1152 120" role="img" aria-label="The VRF secret key and the round seed go into the VRF, which gives a random output, which stake-weighted sortition turns into committee seats">
+      <g id="vrfflow"></g>
+    </svg>
+    <div class="cols c3">
+      <div><h3>Secret until used</h3><p>Nobody else can tell who is selected until that account votes.</p></div>
+      <div><h3>Only one answer</h3><p>An account cannot retry for a better result. Its key and the seed fix the output.</p></div>
+      <div><h3>Checkable by anyone</h3><p>The vote carries an 80-byte proof that verifies against the registered key.</p></div>
+    </div>
+    <p style="border-top:1px solid var(--line);padding-top:22px">The VRF relies on elliptic curves. A large quantum computer could recover the secret key from the public selection key and <b>predict that account’s committee seats in advance</b>. We want the same three properties using only hash functions.</p>
+  </div>
+</section>
+
+<section class="slide">
+  <h2>The idea: commit to every secret up front, then reveal one when you are selected</h2>
+  <div class="body">
+    <svg viewBox="0 0 1152 250" role="img" aria-label="Timeline: register the root, then the seed becomes known, then hash secret with seed and reveal if selected"><g id="timeline"></g></svg>
+    <div class="cols c3">
+      <div><h3>Secret until used</h3><p>The root reveals nothing about the secrets under it.</p></div>
+      <div><h3>Only one answer</h3><p>The secret was fixed before the seed existed, so there is nothing to retry.</p></div>
+      <div><h3>Checkable by anyone</h3><p>A Merkle path proves the secret was in the tree all along.</p></div>
+    </div>
+    <p class="small mute">This is an “indexed VRF” (Esgin et al., AsiaCCS 2023). The work here is fitting it to Algorand’s rounds, periods and steps.</p>
+  </div>
+</section>
+
+<section class="slide">
+  <h2>A credential is one secret plus the hashes needed to climb back to the root</h2>
+  <div class="body">
+    <div class="fig">
+      <svg viewBox="0 0 800 440" id="toy" role="group" aria-label="Merkle tree with eight slots. Select a slot to see its path."></svg>
+      <div>
+        <p><span class="kS">Revealed secret</span><br>one 32-byte value</p>
+        <p><span class="kB">Sibling hashes</span><br>sent with it, one per level</p>
+        <p><b>Recomputed nodes</b><br>the verifier hashes upward and compares the result with the registered root</p>
+        <p class="mute small" id="toymsg" style="margin-top:22px"></p>
+      </div>
+    </div>
+    <p class="small mute">Toy tree with 8 slots; click a slot to change it. The recommended tree has 2<sup>23</sup> slots, about 8.4 million, all derived from one master seed.</p>
+  </div>
+</section>
+
+<section class="slide">
+  <h2>One secret per round is not enough, because a round can have many votes</h2>
+  <div class="body">
+    <svg viewBox="0 0 1152 218" role="img" aria-label="A round contains periods, and each period contains steps"><g id="rps"></g></svg>
+    <div class="cols c2">
+      <div><h3>Steps need separate secrets</h3><p>If one secret covered a whole period, revealing it to propose would also tell everyone whether you are on the soft and cert committees.</p></div>
+      <div><h3>Periods have no upper limit</h3><p>When a period fails, the round retries in a new one. We cannot generate a secret for every possible period in advance.</p></div>
+    </div>
+    <p>So we call each (round, period) pair a <b>slot</b>. The next slide covers steps inside a slot, and the one after covers unlimited periods.</p>
+  </div>
+</section>
+
+<section class="slide">
+  <h2>Each slot is a small tree with 42 independent secrets, one per step</h2>
+  <div class="body" style="gap:18px">
+    <div class="fig">
+      <svg viewBox="0 0 880 470" role="img" aria-label="Unbalanced tree. Propose, Soft and Cert are two levels deep; Late is four; Redo and Down are five; Next 0 to 3 are six; Next 4 to 35 are nine."><g id="slot"></g></svg>
+      <div>
+        <div class="pick" id="steps" role="group" aria-label="Choose a step"></div>
+        <p class="big" id="stepsize" style="margin-top:26px"></p>
+        <p id="stepmsg" style="margin-top:6px"></p>
+      </div>
+    </div>
+    <p>The tree is lopsided on purpose. The steps used every round sit near the top, so their credentials stay small. Revealing one step tells nobody anything about the other 41.</p>
+  </div>
+</section>
+
+<section class="slide">
+  <h2>Periods 0 and 1 own their slots; later ones share a pool</h2>
+  <div class="body">
+    <svg viewBox="0 0 1152 285" role="img" aria-label="Six million main slots cover periods 0 and 1 of three million rounds; 2.39 million pool slots cover periods 2 and up"><g id="region"></g></svg>
+    <div class="cols c2">
+      <div><h3 class="kS">Main region: periods 0 and 1</h3><p>Two slots per round, each used at most once.</p><p class="mono" style="font-size:18px">slot = (r − VoteFirst) × 2 + p</p></div>
+      <div><h3 class="kP">Pool: period 2 and later</h3><p>A public hash picks the slot, so the account has no choice in it.</p><p class="mono" style="font-size:18px">slot = 2R + H(root, r, p) mod M</p></div>
+    </div>
+    <p class="small mute">R is the key’s lifetime in rounds and M is the pool size. Both follow from VoteFirst and VoteLast, so key registration needs no new fields.</p>
+  </div>
+</section>
+
+<section class="slide">
+  <h2>Pool slots can repeat, so secrecy weakens gradually</h2>
+  <div class="body">
+    <div class="cols" style="grid-template-columns:1fr 610px">
+      <div>
+        <h3>What a repeat costs</h3>
+        <p>If an account already revealed the <b>same step</b> from the same pool slot, others can predict its selection for that step once the seed is known.</p>
+        <p>It still cannot change its result, and other steps in the slot stay secret.</p>
+        <h3 style="margin-top:26px">Why not hand out pool slots in order?</h3>
+        <p>Every node would have to agree on how many periods each past round used. They might not: nodes can hold valid certificates from different periods of the same round.</p>
+      </div>
+      <div>
+        <table>
+          <thead><tr><th>Key lifetime</th><th class="num">Pool slots</th><th class="num">10% used</th><th class="num">50% used</th></tr></thead>
+          <tbody>
+            <tr><td>100k rounds<br><span class="mute small">about 3.3 days</span></td><td class="num">324k</td><td class="num">7 days</td><td class="num">44 days</td></tr>
+            <tr><td><b>3M rounds</b><br><span class="mute small">about 100 days, recommended</span></td><td class="num"><b>2.39M</b></td><td class="num"><b>50 days</b></td><td class="num"><b>326 days</b></td></tr>
+            <tr><td>16.8M rounds<br><span class="mute small">about 560 days, maximum</span></td><td class="num">33.6M</td><td class="num">696 days</td><td class="num">4,576 days</td></tr>
+          </tbody>
+        </table>
+        <p class="small mute" style="margin-top:16px">Cumulative time in worst-case recovery, using one pool slot every 17 seconds. These are estimates, not security bounds. A partition with no quorum uses no slots.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <h2>Verifying a normal vote takes 27 hashes</h2>
+  <div class="body">
+<pre>i    = slotIndex(r, p, root)               <i>// 0 hashes; 1 for a pool slot</i>
+node = H("HSsl", I, VoteFirst, i, s, <span class="kS">val</span>)  <i>// 1 hash: secret to step leaf</i>
+node = climb(node, <span class="kB">in_sib</span>)                 <i>// 2 hashes: step leaf to slot leaf</i>
+node = climb(node, <span class="kB">path</span>)                   <i>// 23 hashes: slot leaf to root</i>
+require(node == root)                      <i>// root from key registration</i>
+
+out    = H("HSso", <span class="kS">val</span>, I, Q, r, p, s)     <i>// 1 hash: the sortition output</i>
+weight = sortition(out, stake)             <i>// same stake-weighted rule as today</i></pre>
+    <div class="cols c3">
+      <div><h3>Bound to the account</h3><p>Address <code>I</code> goes into the tree hashes and the output, so two accounts cannot share a root.</p></div>
+      <div><h3>Bound to the seed</h3><p><code>Q</code> is the seed from round r − 2, as today. It enters only in the output hash.</p></div>
+      <div><h3>Fast</h3><p>About 3 µs measured on arm64 with a depth-19 tree. We estimate 8 to 12 µs on an older Xeon.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <h2>The proposer’s secret also feeds the next seed</h2>
+  <div class="body">
+    <svg viewBox="0 0 1152 250" role="img" aria-label="The period 0 propose secret is hashed three ways: selection, tie-break and seed contribution"><g id="seed"></g></svg>
+    <div class="cols c2">
+      <div><h3>What changes</h3><p>Today a proposer sends a second VRF proof for the seed. Here the period-0 propose secret does both jobs, with a different hash prefix for each use.</p><p>Blocks first proposed in a later period still add no proposer input to the seed.</p></div>
+      <div><h3>What stays the same</h3><p>A proposer’s only influence on the seed is to withhold its proposal.</p><p>Soft, cert and next votes never expose the propose secret, so an unselected account’s seed value stays hidden.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <h2>The main cost is size: credentials grow from 80 to 832 bytes</h2>
+  <div class="body" style="gap:22px">
+    <div>
+      <p class="small" style="margin-bottom:6px"><b>ECVRF proof</b>, 80 bytes</p>
+      <div class="strip"><span class="fill-g" style="width:106px"></span></div>
+      <p class="small" style="margin:16px 0 6px"><b>Hash credential</b>, 832 bytes: <span class="kS">1 secret</span>, <span class="kB">2 siblings inside the slot</span>, 23 siblings up to the root</p>
+      <div class="strip" id="cred"></div>
+    </div>
+    <table>
+      <thead><tr><th style="width:250px"></th><th style="width:220px">ECVRF today</th><th>Hash sortition, 3M-round key</th></tr></thead>
+      <tbody>
+        <tr><td>Quantum-resistant</td><td>No</td><td>Yes, for sortition only. Vote signatures are still Ed25519</td></tr>
+        <tr><td>Registered key</td><td>32 bytes</td><td>32 bytes</td></tr>
+        <tr><td>Key generation</td><td>One key pair</td><td>18 s on 8 arm64 cores, 5.5 min on one Xeon core</td></tr>
+        <tr><td>Participant storage</td><td>Secret key</td><td>32-byte seed, plus an optional 512 KiB cache</td></tr>
+        <tr><td>Typical certificate</td><td>About 190 KB</td><td>About 570 KB, for roughly 500 voters</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="slide">
+  <h2>What would change in go-algorand</h2>
+  <div class="body">
+    <div class="cols c2">
+      <div>
+        <h3>Message limits</h3>
+        <table>
+          <thead><tr><th>Limit</th><th class="num">Today</th><th class="num">New</th></tr></thead>
+          <tbody>
+            <tr><td>Network message, vote bundle, block response</td><td class="num">6 MiB</td><td class="num">10 MiB</td></tr>
+            <tr><td>Single vote</td><td class="num">1,228 B</td><td class="num">2,220 B</td></tr>
+          </tbody>
+        </table>
+        <p class="small mute" style="margin-top:14px">The largest message we found is 8.35 MiB: a Down bundle at the maximum tree depth where every voter has weight 1 and equivocated.</p>
+        <p>The new limits must ship in a release <b>before</b> the consensus upgrade. Older nodes disconnect peers that exceed their limit.</p>
+      </div>
+      <div>
+        <h3>Agreement and key rules</h3>
+        <ul>
+          <li>Vote and proposal checks open the Merkle path instead of verifying a VRF proof.</li>
+          <li><code>verifyProposer</code> also checks that the original proposer was really selected.</li>
+          <li>Key lifetime is capped at 2<sup>24</sup> rounds wherever a key is used, including genesis accounts.</li>
+          <li>Votes for steps 39 to 252 are rejected, and next-vote timeouts must stop overflowing.</li>
+          <li>Every registration needs a fresh master seed. The protocol cannot detect reuse, so key tooling must prevent it.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="slide">
+  <h2>The credential has proofs behind it; its effect on consensus does not yet</h2>
+  <div class="body">
+    <table>
+      <thead><tr><th style="width:290px">Status</th><th>What it covers</th></tr></thead>
+      <tbody>
+        <tr><td><b>Machine-checked</b><br><span class="mute small">Lean 4</span></td><td>Honest credentials always verify. Each key has only one valid output per vote unless SHA-512/256 collides, even for a malicious key. Pool reuse never exposes a period-0 seed secret.</td></tr>
+        <tr><td><b>Proved on paper</b><br><span class="mute small">not mechanized or reviewed</span></td><td>Unrevealed outputs look random, with hashes modeled as random oracles. The quantum version covers one challenged output at a time.</td></tr>
+        <tr><td><b>Proof sketch</b></td><td>The quantum version for many outputs at once, for repeated key registrations, and for the chain of seeds.</td></tr>
+        <tr><td><b>Not established</b></td><td>That Algorand’s safety and liveness arguments carry over, especially when some recovery committees are predictable after pool reuse.</td></tr>
+      </tbody>
+    </table>
+    <p>The Go reference implementation matches the Lean definitions on shared test vectors.</p>
+  </div>
+</section>
+
+<section class="slide">
+  <h2>What is still open</h2>
+  <div class="body">
+    <div class="cols c2" style="row-gap:36px">
+      <div><h3>How much predictability is safe?</h3><p>We need to know how much online stake could be predictable in a long recovery, and whether agreement tolerates it.</p></div>
+      <div><h3>Can we shrink votes on the wire?</h3><p>Neighboring slots share most of their path. Extending <code>vpack</code> could cut a typical next-round credential to about 192 bytes, at the cost of relay memory. It is not built yet.</p></div>
+      <div><h3>How do we switch over?</h3><p>VRF keys and hash keys have to work side by side across a protocol upgrade.</p></div>
+      <div><h3>Who checks the work?</h3><p>The design needs an external cryptographic review, a second implementation and a real go-algorand integration.</p></div>
+    </div>
+    <p class="mute" style="border-top:1px solid var(--line);padding-top:22px">Start with SPEC.md for the design, SECURITY.md for the proofs, and <code>ref/</code> for readable Go code.</p>
+  </div>
+</section>
+
+<div id="nav"><button id="prev" aria-label="Previous slide">←</button><span id="count" aria-live="polite"></span><button id="next" aria-label="Next slide">→</button></div>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const C={ink:'#14161c',mute:'#565c6b',line:'#8d93a3',s:'#2d2df1',sw:'#e6e6ff',b:'#0b8783',bw:'#d5f0ee',p:'#a34a00',pw:'#ffe9d2',w:'#fff',g:'#f1f3f7'};
+const line=(x1,y1,x2,y2,c=C.line,w=1.5,x='')=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="${w}" ${x}/>`;
+const arrow=(x1,y1,x2,y2,c=C.ink)=>{const a=Math.atan2(y2-y1,x2-x1),q=t=>`${x2-10*Math.cos(a+t)},${y2-10*Math.sin(a+t)}`;
+  return line(x1,y1,x2-7*Math.cos(a),y2-7*Math.sin(a),c,2)+`<polygon points="${x2},${y2} ${q(.45)} ${q(-.45)}" fill="${c}"/>`};
+const rect=(x,y,w,h,f=C.w,s=C.line,sw=1.5)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="5" fill="${f}" stroke="${s}" stroke-width="${sw}"/>`;
+const txt=(x,y,t,o={})=>`<text x="${x}" y="${y}" text-anchor="${o.a||'middle'}" class="${o.c||''}" style="${o.f?`fill:${o.f};`:''}${o.z?`font-size:${o.z}px;`:''}${o.b?'font-weight:650':''}">${t}</text>`;
+// box with one or two centered lines
+const box=(x,y,w,h,a,b,o={})=>rect(x,y,w,h,o.fill,o.stroke,o.sw)+(b?txt(x+w/2,y+h/2-4,a,{b:1,f:o.f,z:19})+txt(x+w/2,y+h/2+20,b,{f:o.f2||o.f||C.mute}):txt(x+w/2,y+h/2+6,a,{b:1,f:o.f,z:19}));
+
+$('vrfflow').innerHTML=
+  box(0,0,230,50,'VRF secret key',0,{fill:C.sw,stroke:C.s})+box(0,68,230,50,'Round seed')+
+  arrow(230,25,318,50)+arrow(230,93,318,68)+box(322,24,170,70,'VRF')+arrow(492,59,574,59)+
+  box(578,24,220,70,'Random output','plus a proof')+arrow(798,59,880,59)+box(884,24,268,70,'Committee seats','weighted by stake');
+
+(()=>{let h=line(0,40,1152,40,C.ink,2);
+  const it=[[0,'Before the seed exists','Key registration','Publish a 32-byte Merkle root','over all your secrets',C.w,C.ink],
+            [402,'Two rounds before','Seed Q becomes known','Everyone sees Q; only you can','combine it with your secret',C.w,C.ink],
+            [804,'Round r','Hash and maybe reveal','output = H(secret, Q, …)','If selected, vote and reveal it',C.sw,C.s]];
+  for(const [x,w,t,a,b,f,s] of it) h+=`<circle cx="${x+174}" cy="40" r="9" fill="${s}"/>`+txt(x+174,18,w,{c:'m',z:18})+line(x+174,49,x+174,84,s,2)+rect(x,84,348,140,f,s,2)+txt(x+174,124,t,{b:1,z:22})+txt(x+174,163,a,{z:19})+txt(x+174,191,b,{z:19});
+  $('timeline').innerHTML=h})();
+
+function toy(sel){
+  const X=(l,p)=>50+(p+.5)*2**l*87.5,Y=l=>330-l*95; let h='';
+  const on=(l,p)=>(sel>>l)===p, sib=(l,p)=>l<3&&((sel>>l)^1)===p;
+  for(let l=1;l<=3;l++)for(let p=0;p<8>>l;p++)for(const c of[2*p,2*p+1])
+    h+=line(X(l,p),Y(l),X(l-1,c),Y(l-1),on(l-1,c)?C.ink:C.line,on(l-1,c)?3:1.5);
+  for(let l=0;l<=3;l++)for(let p=0;p<8>>l;p++){
+    const root=l===3,w=root?190:58,f=root?C.ink:sib(l,p)?C.b:C.w,s=on(l,p)?C.ink:sib(l,p)?C.b:C.line;
+    h+=rect(X(l,p)-w/2,Y(l)-19,w,38,f,s,on(l,p)?3:1.5)+(root?txt(X(l,p),Y(l)+6,'Registered root',{f:'#fff',b:1}):'')}
+  for(let p=0;p<8;p++){const o=p===sel;
+    h+=`<g class="hit" tabindex="0" role="button" aria-label="Slot ${p}" aria-pressed="${o}" data-p="${p}"><rect x="${X(0,p)-42}" y="345" width="84" height="90" fill="transparent"/>`+
+      line(X(0,p),349,X(0,p),372,o?C.ink:C.line,o?3:1.5)+rect(X(0,p)-36,372,72,34,o?C.s:C.g,o?C.s:C.line)+txt(X(0,p),395,o?'secret':'hidden',{f:o?'#fff':C.mute,z:16})+txt(X(0,p),428,'slot '+p,{z:16,c:'m'})+'</g>'}
+  $('toy').innerHTML=h;
+  $('toymsg').textContent=`Slot ${sel} sends 1 secret and 3 sibling hashes. The other 7 secrets stay hidden.`;
+  $('toy').querySelectorAll('.hit').forEach(g=>{const go=()=>{toy(+g.dataset.p);$('toy').querySelector(`[data-p="${g.dataset.p}"]`).focus({preventScroll:true})};
+    g.onclick=go;g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();go()}}});
+}
+toy(2);
+
+(()=>{let h=txt(0,18,'Round r',{a:'start',b:1,z:20});
+  const st=['Propose','Soft','Cert','Next …'];
+  for(let i=0;i<3;i++){const x=i*392;
+    h+=rect(x,34,340,144,i?C.w:C.g,C.line)+txt(x+18,64,'Period '+(i<2?i:'2, 3, 4, …'),{a:'start',b:1,z:19});
+    st.forEach((s,j)=>{h+=rect(x+14+j*79,84,74,46,C.sw,C.s)+txt(x+51+j*79,112,s,{z:16})});
+    h+=txt(x+18,160,'+ fast recovery: Late, Redo, Down',{a:'start',c:'m',z:16});
+    if(i<2)h+=arrow(x+342,106,x+390,106)}
+  h+=txt(366,206,'no block yet, try again',{c:'m',z:16})+txt(758,206,'and again',{c:'m',z:16});
+  $('rps').innerHTML=h})();
+
+// In-slot tree geometry follows stepInSlot in ref/hashsortition.go
+const N={'0,0':[390,24],'1,0':[190,106],'1,1':[570,106],'2,0':[95,188],'2,1':[285,188],'2,2':[430,188],'2,3':[680,188],'3,6':[510,270],'3,7':[785,270],'4,12':[420,352],'4,13':[580,352],'4,14':[725,352],'4,15':[840,352],'5,26':[522,434],'5,27':[620,434]};
+const L={'2,0':'Propose','2,1':'Soft','2,2':'Cert','4,12':'Late','5,26':'Redo','5,27':'Down','4,14':'Next 0–3','4,15':'Next 4–35'};
+const S=[['Propose',2,0],['Soft',2,1],['Cert',2,2],['Late',4,12],['Redo',5,26],['Down',5,27],['Next 0–3',6,56],['Next 4–35',9,480]];
+function slot(k){
+  const [name,dep,pos]=S[k],on=new Set(),sb=new Set();
+  for(let l=dep,p=pos;l>=0;l--,p>>=1){on.add(l+','+p);if(l)sb.add(l+','+(p^1))}
+  let h='';
+  for(const n in N){const [l,p]=n.split(',').map(Number);if(l){const q=N[(l-1)+','+(p>>1)];h+=line(...q,...N[n],on.has(n)?C.ink:C.line,on.has(n)?3:1.5)}}
+  for(const n in N){const [x,y]=N[n],o=on.has(n),s=sb.has(n),group=n==='4,14'||n==='4,15',leaf=L[n]&&!group;
+    const w=n==='0,0'?130:leaf?88:44,f=o&&leaf?C.s:s?C.b:n==='0,0'?C.ink:C.w;
+    h+=rect(x-w/2,y-18,w,36,f,o?(leaf?C.s:C.ink):s?C.b:C.line,o?3:1.5);
+    if(n==='0,0')h+=txt(x,y+6,'Slot leaf',{f:'#fff',b:1});
+    if(leaf)h+=txt(x,y+6,L[n],{f:o||s?'#fff':C.ink});
+    if(group)h+=`<polygon points="${x},${y+20} ${x-44},${y+72} ${x+44},${y+72}" fill="${o?C.s:C.g}" stroke="${o?C.s:C.line}" stroke-width="1.5"/>`+txt(x,y+94,L[n],{z:16,b:o})+txt(x,y+63,n==='4,14'?'4':'32',{z:15,f:o?'#fff':C.mute})}
+  $('slot').innerHTML=h;
+  $('stepsize').textContent=((1+dep+23)*32).toLocaleString('en-US')+' bytes';
+  $('stepmsg').innerHTML=`for a ${name} credential: <span class="kS">1 secret</span>, <span class="kB">${dep} siblings</span> in the slot${dep>5?` (${dep-4} of them inside the triangle)`:''} and 23 up to the root.`;
+  [...$('steps').children].forEach((b,i)=>b.setAttribute('aria-pressed',i===k));
+}
+S.forEach((s,i)=>{const b=document.createElement('button');b.textContent=s[0];b.onclick=()=>slot(i);$('steps').append(b)});
+slot(2);
+
+(()=>{const W=1152,m=W*6e6/2**23;let h='';
+  const bx=(x,t,p)=>rect(x,28,64,38,p?C.pw:C.sw,p?C.p:C.s)+txt(x+32,53,t,{z:16});
+  [['First round',0,'p0','p1',46],['Second round',190,'p0','p1',128]].forEach(([t,x,a,b,d])=>{h+=txt(x,16,t,{a:'start',c:'m',z:16})+bx(x,a)+bx(x+70,b)});
+  h+=txt(360,53,'… and so on for 3 million rounds',{a:'start',c:'m',z:17});
+  h+=txt(860,16,'Any round that runs long',{a:'start',c:'m',z:16});['p2','p3','p4','…'].forEach((t,i)=>h+=bx(860+i*70,t,1));
+  h+=arrow(32,66,14,158,C.s)+arrow(102,66,32,158,C.s)+arrow(222,66,50,158,C.s)+arrow(292,66,68,158,C.s);
+  h+=arrow(892,66,1060,158,C.p)+arrow(962,66,866,158,C.p)+arrow(1032,66,1112,158,C.p)+arrow(1102,66,960,158,C.p);
+  h+=`<rect x="0" y="162" width="${m}" height="64" fill="${C.sw}" stroke="${C.s}" stroke-width="2"/><rect x="${m}" y="162" width="${W-m}" height="64" fill="${C.pw}" stroke="${C.p}" stroke-width="2"/>`;
+  h+=txt(m/2,201,'6,000,000 main slots',{b:1,z:21})+txt(m+(W-m)/2,201,'2,388,608 pool slots',{b:1,z:21});
+  h+=txt(0,256,'2²³ = 8,388,608 slots in total, drawn to scale',{a:'start',c:'m'});
+  $('region').innerHTML=h})();
+
+(()=>{let h=box(0,84,270,82,'Propose secret','for round r, period 0',{fill:C.s,stroke:C.s,f:'#fff'});
+  [[0,'H("HSso", …)','Selected to propose?','selection'],[84,'H("HStb", …)','Lowest proposer is preferred','tie-break'],[168,'H("HSsd", …)','Mixed into the new seed','seed input']].forEach(([y,a,b,c],i)=>{
+    h+=arrow(270,125,386,y+41)+rect(390,y+8,250,66,i===2?C.sw:C.w,i===2?C.s:C.line)+txt(515,y+47,a,{c:'mono'})+arrow(640,y+41,712,y+41)+txt(728,y+47,b,{a:'start',b:1,z:20})});
+  $('seed').innerHTML=h})();
+
+$('cred').innerHTML='<span class="fill-s"></span>'+'<span class="fill-b"></span>'.repeat(2)+'<span class="fill-l"></span>'.repeat(23);
+
+const slides=[...document.querySelectorAll('.slide')];let cur=0;
+function show(n,push=true){cur=Math.max(0,Math.min(slides.length-1,n));slides.forEach((s,i)=>s.classList.toggle('on',i===cur));
+  $('count').textContent=`${cur+1} / ${slides.length}`;$('prev').disabled=!cur;$('next').disabled=cur===slides.length-1;if(push)history.replaceState(null,'','#'+(cur+1))}
+function fit(){const k=Math.min(innerWidth/1280,innerHeight/720);$('stage').style.transform=`scale(${k}) translate(-50%,-50%)`}
+$('prev').onclick=()=>show(cur-1);$('next').onclick=()=>show(cur+1);
+addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;
+  if(e.key===' '&&e.target.closest('button'))return;
+  const d={ArrowRight:1,PageDown:1,' ':1,ArrowDown:1,ArrowLeft:-1,PageUp:-1,ArrowUp:-1}[e.key];
+  if(d){e.preventDefault();show(cur+d)}else if(e.key==='Home')show(0);else if(e.key==='End')show(slides.length-1);
+  else if(e.key==='f')document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()});
+let tx=null;addEventListener('touchstart',e=>tx=e.touches[0].clientX,{passive:true});
+addEventListener('touchend',e=>{const d=e.changedTouches[0].clientX-tx;if(Math.abs(d)>60)show(cur+(d<0?1:-1))});
+addEventListener('hashchange',()=>show((parseInt(location.hash.slice(1))||1)-1,false));
+addEventListener('resize',fit);fit();show((parseInt(location.hash.slice(1))||1)-1,false);
+</script>
+</body>
+</html>
