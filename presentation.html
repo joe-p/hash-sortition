@@ -88,7 +88,7 @@ button:focus-visible{outline:3px solid var(--secret);outline-offset:2px}
     <div class="cols c3">
       <div><h3>Secret until used</h3><p>Nobody else can tell who is selected until that account votes.</p></div>
       <div><h3>Only one answer</h3><p>An account cannot retry for a better result. Its key and the seed fix the output.</p></div>
-      <div><h3>Checkable by anyone</h3><p>The vote carries an 80-byte proof that verifies against the registered key.</p></div>
+      <div><h3>Verifiable by anyone</h3><p>The vote carries an 80-byte proof that verifies against the registered key.</p></div>
     </div>
     <p style="border-top:1px solid var(--line);padding-top:22px">The VRF relies on elliptic curves. A large quantum computer could recover the secret key from the public selection key and <b>predict that account’s committee seats in advance</b>. We want the same three properties using only hash functions.</p>
   </div>
@@ -101,7 +101,7 @@ button:focus-visible{outline:3px solid var(--secret);outline-offset:2px}
     <div class="cols c3">
       <div><h3>Secret until used</h3><p>The root reveals nothing about the secrets under it, which all come from one master seed.</p></div>
       <div><h3>Only one answer</h3><p>The secret was fixed before the seed existed, so there is nothing to retry.</p></div>
-      <div><h3>Checkable by anyone</h3><p>A Merkle path shows the secret was in the tree all along. The secret and its path are the <b>proof</b>.</p></div>
+      <div><h3>Verifiable by anyone</h3><p>A Merkle path shows the secret was in the tree all along. The secret and its path are the <b>proof</b>.</p></div>
     </div>
     <p class="small mute">This is an “indexed VRF” (Esgin et al., AsiaCCS 2023). The work here is fitting it to Algorand’s rounds, periods and steps.</p>
   </div>
