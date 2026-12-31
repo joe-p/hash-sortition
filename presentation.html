@@ -134,10 +134,10 @@ button:focus-visible{outline:3px solid var(--secret);outline-offset:2px}
       <thead><tr><th style="width:215px">Scheme</th><th>Built on</th><th>Quantum-resistant</th><th class="num">Public key</th><th class="num">Proof</th><th class="num">Verify</th><th style="width:330px">Catch</th></tr></thead>
       <tbody>
         <tr><td><b>ECVRF</b>, today</td><td>Elliptic curves</td><td>No</td><td class="num">32 B</td><td class="num">80 B</td><td class="num">&lt; 1 ms</td><td>Broken by a large quantum computer</td></tr>
-        <tr><td><b>LB-VRF</b>, 2021</td><td>Lattices</td><td>Yes</td><td class="num">3.32 KB</td><td class="num">4.94 KB</td><td class="num">1 ms</td><td>Each key is good for only a few outputs, or one at this size</td></tr>
-        <tr><td><b>LaV</b>, 2023</td><td>Lattices</td><td>Yes</td><td class="num">5.81 KB</td><td class="num">10.27 KB</td><td class="num">–</td><td>Unlimited use, but about 12 times our proof size</td></tr>
-        <tr><td><b>BMR26</b>, fully proven</td><td>NTRU and symmetric</td><td>Yes</td><td class="num">1.2 KB</td><td class="num">150.8 MB</td><td class="num">4.7 s</td><td>Strongest security proof, but far too large to gossip</td></tr>
-        <tr><td><b>BMR26</b>, smallest variant</td><td>NTRU and symmetric</td><td>Conjectured</td><td class="num">1.2 KB</td><td class="num">43 KB</td><td class="num">–</td><td>Needs an extra on-chain registration; its security analysis is still open</td></tr>
+        <tr><td><b>LB-VRF</b>, 2021</td><td>Lattices (MSIS, MLWE)</td><td>Yes</td><td class="num">3.32 KB</td><td class="num">4.94 KB</td><td class="num">1 ms</td><td>Each key is good for only a few outputs, or one at this size</td></tr>
+        <tr><td><b>LaV</b>, 2023</td><td>Lattices (MSIS, MLWR)</td><td>Yes</td><td class="num">5.81 KB</td><td class="num">10.27 KB</td><td class="num">–</td><td>Unlimited use, but about 12 times our proof size</td></tr>
+        <tr><td><b>BMR26</b>, fully proven</td><td>Lattices (NTRU) and symmetric ciphers</td><td>Yes</td><td class="num">1.2 KB</td><td class="num">150.8 MB</td><td class="num">4.7 s</td><td>Strongest security proof, but far too large to gossip</td></tr>
+        <tr><td><b>BMR26</b>, smallest variant</td><td>Lattices (NTRU) and symmetric ciphers</td><td>Conjectured</td><td class="num">1.2 KB</td><td class="num">43 KB</td><td class="num">–</td><td>Needs an extra on-chain registration; its security analysis is still open</td></tr>
         <tr style="background:var(--secret-wash)"><td><b>Hash sortition</b>, this work</td><td>Hashes only</td><td>Yes</td><td class="num">32 B</td><td class="num"><span class="kS">864 B</span></td><td class="num">&lt; 0.02 ms</td><td>Keys expire, and many failed periods can make some selections predictable</td></tr>
       </tbody>
     </table>
