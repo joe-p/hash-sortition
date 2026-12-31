@@ -99,19 +99,19 @@ button:focus-visible{outline:3px solid var(--secret);outline-offset:2px}
     <div class="cols c3">
       <div><h3>Secret until used</h3><p>The root reveals nothing about the secrets under it, which all come from one master seed.</p></div>
       <div><h3>Only one answer</h3><p>The secret was fixed before the seed existed, so there is nothing to retry.</p></div>
-      <div><h3>Checkable by anyone</h3><p>A Merkle path proves the secret was in the tree all along. The secret and its path are the <b>credential</b>.</p></div>
+      <div><h3>Checkable by anyone</h3><p>A Merkle path shows the secret was in the tree all along. The secret and its path are the <b>proof</b>.</p></div>
     </div>
     <p class="small mute">This is an “indexed VRF” (Esgin et al., AsiaCCS 2023). The work here is fitting it to Algorand’s rounds, periods and steps.</p>
   </div>
 </section>
 
 <section class="slide">
-  <h2>The main cost is size: credentials grow from 80 to 864 bytes</h2>
+  <h2>The main cost is size: proofs grow from 80 to 864 bytes</h2>
   <div class="body" style="gap:22px">
     <div>
       <p class="small" style="margin-bottom:6px"><b>ECVRF proof</b>, 80 bytes</p>
       <div class="strip"><span class="fill-g" style="width:103px"></span></div>
-      <p class="small" style="margin:16px 0 6px"><b>Hash credential</b>, 864 bytes: <span class="kS">1 secret</span> and <span class="kB">26 sibling hashes</span> up to the root</p>
+      <p class="small" style="margin:16px 0 6px"><b>Hash proof</b>, 864 bytes: <span class="kS">1 secret</span> and <span class="kB">26 sibling hashes</span> up to the root</p>
       <div class="strip" id="cred"></div>
     </div>
     <table>
@@ -137,7 +137,7 @@ button:focus-visible{outline:3px solid var(--secret);outline-offset:2px}
         <tr><td><b>LB-VRF</b>, 2021</td><td>Lattices</td><td>Yes</td><td class="num">3.32 KB</td><td class="num">4.94 KB</td><td class="num">1 ms</td><td>Each key is good for only a few outputs, or one at this size</td></tr>
         <tr><td><b>LaV</b>, 2023</td><td>Lattices</td><td>Yes</td><td class="num">5.81 KB</td><td class="num">10.27 KB</td><td class="num">–</td><td>Unlimited use, but about 12 times our proof size</td></tr>
         <tr><td><b>BMR26</b>, fully proven</td><td>NTRU and symmetric</td><td>Yes</td><td class="num">1.2 KB</td><td class="num">150.8 MB</td><td class="num">4.7 s</td><td>Strongest security proof, but far too large to gossip</td></tr>
-        <tr><td><b>BMR26</b>, smallest variant</td><td>NTRU and symmetric</td><td>Conjectured</td><td class="num">1.2 KB</td><td class="num">43 KB</td><td class="num">–</td><td>Needs an extra on-chain registration; its proof is still open</td></tr>
+        <tr><td><b>BMR26</b>, smallest variant</td><td>NTRU and symmetric</td><td>Conjectured</td><td class="num">1.2 KB</td><td class="num">43 KB</td><td class="num">–</td><td>Needs an extra on-chain registration; its security analysis is still open</td></tr>
         <tr style="background:var(--secret-wash)"><td><b>Hash sortition</b>, this work</td><td>Hashes only</td><td>Yes</td><td class="num">32 B</td><td class="num"><span class="kS">864 B</span></td><td class="num">&lt; 0.02 ms</td><td>Keys expire, and many failed periods can make some selections predictable</td></tr>
       </tbody>
     </table>
@@ -168,7 +168,7 @@ button:focus-visible{outline:3px solid var(--secret);outline-offset:2px}
         <p id="stepmsg" style="margin-top:6px"></p>
       </div>
     </div>
-    <p>The tree is lopsided on purpose. The steps used every round sit near the top, so their credentials stay small. Revealing one step tells nobody anything about the other 41.</p>
+    <p>The tree is lopsided on purpose. The steps used every round sit near the top, so their proofs stay small. Revealing one step tells nobody anything about the other 41.</p>
   </div>
 </section>
 
@@ -305,8 +305,8 @@ weight = sortition(out, stake)             <i>// same stake-weighted rule as tod
   <h2>What is still open</h2>
   <div class="body">
     <div class="cols c2" style="row-gap:36px">
-      <div><h3>How much predictability is safe?</h3><p>We have estimates from mainnet stake. We still need a proof that agreement tolerates it, including an attacker that waits for unusually bad periods.</p></div>
-      <div><h3>Can we shrink votes on the wire?</h3><p>Neighboring slots share most of their path. Extending <code>vpack</code> could cut a typical next-round credential to about 208 bytes, at the cost of relay memory. It is not built yet.</p></div>
+      <div><h3>How much predictability is safe?</h3><p>We have estimates from mainnet stake. We still need to show that agreement tolerates it, including an attacker that waits for unusually bad periods.</p></div>
+      <div><h3>Can we shrink votes on the wire?</h3><p>Neighboring slots share most of their path. Extending <code>vpack</code> could typically cut the 864 bytes to about 208 for a vote in the next round, at the cost of relay memory. It is not built yet.</p></div>
       <div><h3>How do we switch over?</h3><p>VRF keys and hash keys have to work side by side across a protocol upgrade.</p></div>
       <div><h3>Who checks the work?</h3><p>Lean proofs cover correctness and uniqueness. The unpredictability proofs are on paper and unreviewed. The design still needs external cryptographic review, a second implementation and a real go-algorand integration.</p></div>
     </div>
@@ -368,7 +368,7 @@ function slot(k){
     if(group)h+=`<polygon points="${x},${y+20} ${x-44},${y+72} ${x+44},${y+72}" fill="${o?C.s:C.g}" stroke="${o?C.s:C.line}" stroke-width="1.5"/>`+txt(x,y+94,L[n],{z:16,b:o})+txt(x,y+63,n==='4,14'?'4':'32',{z:15,f:o?'#fff':C.mute})}
   $('slot').innerHTML=h;
   $('stepsize').textContent=((1+dep+24)*32).toLocaleString('en-US')+' bytes';
-  $('stepmsg').innerHTML=`for a ${name} credential: <span class="kS">1 secret</span>, <span class="kB">${dep} siblings</span> in the slot${dep>5?` (${dep-4} of them inside the triangle)`:''} and 24 up to the root.`;
+  $('stepmsg').innerHTML=`for a ${name} proof: <span class="kS">1 secret</span>, <span class="kB">${dep} siblings</span> in the slot${dep>5?` (${dep-4} of them inside the triangle)`:''} and 24 up to the root.`;
   [...$('steps').children].forEach((b,i)=>b.setAttribute('aria-pressed',i===k));
 }
 S.forEach((s,i)=>{const b=document.createElement('button');b.textContent=s[0];b.onclick=()=>slot(i);$('steps').append(b)});
